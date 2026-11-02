@@ -58,14 +58,30 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(handleDavFetch(event.request, url));
 });
 
+// Debug breadcrumbs for the page's ?debug=1 overlay. Never include the
+// target URL or credentials — only status, range and timing.
+async function swLog(msg) {
+  const cs = await self.clients.matchAll({ type: 'window' });
+  for (const c of cs) c.postMessage({ type: 'sw-log', msg });
+}
+
 async function handleDavFetch(request, url) {
-  // Wait briefly for credentials if not set yet
+  // Credentials live only in memory. Mobile Chrome kills an idle SW after
+  // ~30s and restarts it on the next fetch (the video's next range request),
+  // so a restarted SW has none. Ask the open page(s) to resend instead of
+  // failing every request from here on.
   if (!credentials) {
+    swLog('no credentials (SW restarted?) — asking page');
+    const cs = await self.clients.matchAll({ type: 'window' });
+    for (const c of cs) c.postMessage({ type: 'need-credentials' });
     await waitForCredentials();
   }
   if (!credentials) {
+    swLog('credentials timeout → 503');
     return new Response('SW: credentials timeout', { status: 503 });
   }
+  const t0 = Date.now();
+  const range = request.headers.get('range') || 'none';
 
   // Strip prefix and decode each segment, then re-encode safely for outgoing URL
   const rawPath = url.pathname.replace(/^\/__dav__/, '');
@@ -99,6 +115,7 @@ async function handleDavFetch(request, url) {
       redirect: 'follow',
     });
 
+    swLog(`${request.method} range=${range} → ${response.status} in ${Date.now() - t0}ms`);
     const newHeaders = new Headers(response.headers);
 
     return new Response(response.body, {
@@ -108,6 +125,7 @@ async function handleDavFetch(request, url) {
     });
   } catch (err) {
     console.warn('[SW] fetch error:', err.message);
+    swLog(`range=${range} → fetch error after ${Date.now() - t0}ms: ${err.name}`);
     // Don't echo err.message into the response body — upstream errors can
     // contain URLs or other detail readable by the page.
     return new Response('SW: upstream error', { status: 502 });

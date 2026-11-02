@@ -607,9 +607,17 @@
     background: #000;
     width: 100vw;
     height: 100vh;
+    height: 100dvh;
   }
+  /* Pin the video to the wrapper's edges instead of sizing it through the
+     grid track. Native subtitles (::cue) are drawn at the bottom of the
+     <video> box, not of the letterboxed picture — if the box ends up taller
+     than the screen (mobile landscape vh quirks), the picture still looks
+     fine but the subtitle line lands below the screen edge. */
   .video-wrap:fullscreen video#player,
   .video-wrap:-webkit-full-screen video#player {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: contain;
@@ -624,6 +632,13 @@
     width: 100%;
     max-height: 100%;
     background: #000;
+  }
+  .debug-log {
+    position: absolute; top: 4px; left: 4px; right: 4px; z-index: 30;
+    max-height: 45%; overflow: hidden; margin: 0; padding: 6px 8px;
+    background: rgba(0,0,0,0.72); color: #9f9; border-radius: 6px;
+    font: 10px/1.35 'JetBrains Mono', monospace; white-space: pre-wrap;
+    pointer-events: none;
   }
   video#player::cue {
     background: rgba(0,0,0,0.6);
@@ -1551,6 +1566,20 @@
     -webkit-tap-highlight-color: transparent;
   }
   .fs-exit-btn:active { background: rgba(40, 40, 50, 0.7); }
+  /* Fit/fill toggle — reuses the ✕ button's fullscreen show/hide rules,
+     sits just left of it. */
+  .fs-exit-btn.fs-fit-btn {
+    right: calc(env(safe-area-inset-right) + 66px);
+  }
+  .fs-fit-btn .icon-fill { display: none; }
+  .video-wrap.fit-cover .fs-fit-btn .icon-fit { display: none; }
+  .video-wrap.fit-cover .fs-fit-btn .icon-fill { display: block; }
+  /* Fill mode: crop instead of letterboxing. Fullscreen only — outside it
+     the video box hugs the picture, so cover would do nothing anyway. */
+  .video-wrap.fit-cover:fullscreen video#player,
+  .video-wrap.fit-cover:-webkit-full-screen video#player {
+    object-fit: cover;
+  }
   /* In fullscreen the button is laid out but invisible by default. JS
      toggles `fs-controls-active` on the wrap on tap, fades it in for 5s,
      and removes the class when the timer expires. pointer-events:none
@@ -2114,10 +2143,17 @@
     </div>
     <!-- Floating chat toasts (visible during playback and fullscreen) -->
     <div class="chat-toasts" id="chat-toasts"></div>
+    <!-- ?debug=1 playback log. Inside .video-wrap so it survives fullscreen. -->
+    <pre class="debug-log" id="debug-log" hidden></pre>
     <!-- Exit-fullscreen button, only shown while fullscreen is active.
          Inside .video-wrap so it stays visible during fullscreen. -->
     <button class="fs-exit-btn" id="fs-exit-btn" type="button" data-i18n-attr-title="theater.fsExit" data-i18n-attr-aria-label="theater.fsExit" aria-label="전체화면 종료" title="전체화면 종료">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <!-- Fit (letterbox) ↔ fill (crop) toggle, fullscreen only. -->
+    <button class="fs-exit-btn fs-fit-btn" id="fs-fit-btn" type="button" data-i18n-attr-title="theater.fsFit" data-i18n-attr-aria-label="theater.fsFit" aria-label="화면 맞춤 / 채우기" title="화면 맞춤 / 채우기">
+      <svg class="icon-fit" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+      <svg class="icon-fill" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
     </button>
     <!-- Unread chat pill, only shown in fullscreen when there are unseen msgs -->
     <button class="fs-unread-pill" id="fs-unread-pill" type="button" data-i18n-attr-aria-label="theater.unread" aria-label="새 메시지">💬 <span id="fs-unread-pill-count">0</span></button>
@@ -2468,6 +2504,9 @@ const STRINGS = {
     'theater.peerCountFmt': '{n}명',
     'theater.btnMic': '마이크',
     'theater.fsExit': '전체화면 종료',
+    'theater.fsFit': '화면 맞춤 / 채우기',
+    'theater.fitContain': '화면 맞춤 (전체 보기)',
+    'theater.fitCover': '화면 채우기 (가장자리 잘림)',
     'theater.unread': '새 메시지',
     'theater.seekBack': '«« 10초',
     'theater.seekFwd': '10초 »»',
@@ -2717,6 +2756,9 @@ const STRINGS = {
     'theater.peerCountFmt': '{n} online',
     'theater.btnMic': 'Mic',
     'theater.fsExit': 'Exit fullscreen',
+    'theater.fsFit': 'Fit / fill screen',
+    'theater.fitContain': 'Fit (whole picture)',
+    'theater.fitCover': 'Fill (edges cropped)',
     'theater.unread': 'New message',
     'theater.seekBack': '«« 10s',
     'theater.seekFwd': '10s »»',
@@ -5277,6 +5319,29 @@ setInterval(() => {
     lastKnownTime = player.currentTime;
   }
 }, 1000);
+// Stall watchdog. Sometimes the first long range response stops delivering
+// data: the first frame shows, the element says it's playing, but
+// currentTime never moves and no retry happens. A manual seek fixes it
+// because it opens a fresh range request, so do the same automatically:
+// if we're supposed to be playing and the clock hasn't moved for 6s,
+// re-seek to the current position. Suppressed so peers don't get a seek.
+let stallLastTime = -1, stallSince = 0, stallLastNudge = 0;
+setInterval(() => {
+  const now = Date.now();
+  if (player.paused || !player.src || player.ended) { stallSince = 0; return; }
+  if (player.currentTime !== stallLastTime) {
+    stallLastTime = player.currentTime;
+    stallSince = now;
+    return;
+  }
+  if (!stallSince || now - stallSince < 6000 || now - stallLastNudge < 10000) return;
+  stallLastNudge = now;
+  console.warn('[stall] no progress for', ((now - stallSince) / 1000).toFixed(0), 's at',
+    player.currentTime.toFixed(2), 'readyState', player.readyState, '— re-seeking');
+  dbgLog(`stall ${((now - stallSince) / 1000).toFixed(0)}s rs=${player.readyState} — re-seek`);
+  suppressSyncFor(() => { player.currentTime = player.currentTime; });
+}, 1000);
+
 player.addEventListener('seeking', () => {
   // If we suddenly seek to 0 while we had a much larger time, that's suspicious
   if (player.currentTime < 1 && lastKnownTime > 5) {
@@ -5884,6 +5949,33 @@ $('fs-exit-btn').addEventListener('click', (e) => {
   e.stopPropagation();
   exitFullscreenAll();
 });
+
+// Only descendants of the fullscreen element are painted, so move the toast
+// into it while fullscreen is active (fit/fill feedback, errors, etc.).
+function relocateToastForFullscreen() {
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  const el = $('toast');
+  const home = fsEl && fsEl.tagName !== 'VIDEO' ? fsEl : document.body;
+  if (el.parentElement !== home) home.appendChild(el);
+}
+document.addEventListener('fullscreenchange', relocateToastForFullscreen);
+document.addEventListener('webkitfullscreenchange', relocateToastForFullscreen);
+
+// Fit ↔ fill. Per-device preference (phones differ in aspect ratio).
+(() => {
+  const wrap = document.querySelector('.video-wrap');
+  let cover = false;
+  try { cover = localStorage.getItem('cineFit') === 'cover'; } catch (e) {}
+  wrap.classList.toggle('fit-cover', cover);
+  $('fs-fit-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    cover = !cover;
+    wrap.classList.toggle('fit-cover', cover);
+    try { localStorage.setItem('cineFit', cover ? 'cover' : 'contain'); } catch (e) {}
+    toast(t(cover ? 'theater.fitCover' : 'theater.fitContain'), 1500);
+    showControls();
+  });
+})();
 
 /* Show/hide controls on tap. Two timers: regular bar hides at 3.5s; the
    fullscreen overlays (exit ✕ and the queued-next pill) stay a bit longer
@@ -7538,6 +7630,64 @@ player.addEventListener('play', requestWakeLock);
 window.addEventListener('beforeunload', cleanup);
 
 /* =====================================================
+   DEBUG OVERLAY — open the app with ?debug=1 to show a live playback log
+   over the video (media events, buffer state, SW fetch results). Sticky via
+   localStorage; ?debug=0 turns it off.
+===================================================== */
+const DEBUG = (() => {
+  const q = new URLSearchParams(location.search).get('debug');
+  try {
+    if (q === '1') localStorage.setItem('cineDebug', '1');
+    if (q === '0') localStorage.removeItem('cineDebug');
+    return localStorage.getItem('cineDebug') === '1';
+  } catch (e) { return q === '1'; }
+})();
+const dbgLines = [];
+function dbgLog(msg) {
+  if (!DEBUG) return;
+  const d = new Date();
+  const ts = d.toTimeString().slice(0, 8) + '.' + String(d.getMilliseconds()).padStart(3, '0').slice(0, 1);
+  dbgLines.push(ts + ' ' + msg);
+  if (dbgLines.length > 14) dbgLines.shift();
+  const el = $('debug-log');
+  el.hidden = false;
+  el.textContent = dbgLines.join('\n');
+}
+if (DEBUG) {
+  const v = $('player');
+  const bufEnd = () => {
+    for (let i = 0; i < v.buffered.length; i++) {
+      if (v.buffered.start(i) <= v.currentTime + 0.5) {
+        if (v.buffered.end(i) >= v.currentTime) return v.buffered.end(i).toFixed(1);
+      }
+    }
+    return '-';
+  };
+  const snap = () => `t=${v.currentTime.toFixed(1)} dur=${isFinite(v.duration) ? v.duration.toFixed(0) : v.duration} ` +
+    `rs=${v.readyState} ns=${v.networkState} buf→${bufEnd()} paused=${v.paused}`;
+  ['loadstart', 'loadedmetadata', 'loadeddata', 'canplay', 'playing', 'pause', 'waiting',
+   'stalled', 'seeking', 'seeked', 'ended', 'emptied', 'abort'].forEach(ev =>
+    v.addEventListener(ev, () => dbgLog(ev + '  ' + snap())));
+  v.addEventListener('error', () => dbgLog(`ERROR code=${v.error?.code} ${v.error?.message || ''}`));
+  setInterval(() => { if (v.src) dbgLog('· ' + snap()); }, 5000);
+  const geom = () => {
+    const w = document.querySelector('.video-wrap').getBoundingClientRect();
+    const r = v.getBoundingClientRect();
+    const tr = Array.from(v.textTracks).find(t => t.mode === 'showing');
+    dbgLog(`fs=${!!(document.fullscreenElement || document.webkitFullscreenElement)} ` +
+      `win=${innerWidth}x${innerHeight} vv=${Math.round(visualViewport?.height || 0)} ` +
+      `wrap=${Math.round(w.width)}x${Math.round(w.height)}@${Math.round(w.top)} ` +
+      `video=${Math.round(r.width)}x${Math.round(r.height)}@${Math.round(r.top)} ` +
+      `vid=${v.videoWidth}x${v.videoHeight} sub=${tr ? (tr.label || tr.language || 'on') : 'none'}`);
+  };
+  document.addEventListener('fullscreenchange', () => setTimeout(geom, 300));
+  document.addEventListener('webkitfullscreenchange', () => setTimeout(geom, 300));
+  window.addEventListener('resize', () => setTimeout(geom, 300));
+  dbgLog('debug on — ' + navigator.userAgent.replace(/^.*?(Chrome\/[\d.]+).*$/, '$1') +
+    ' sw=' + !!navigator.serviceWorker?.controller);
+}
+
+/* =====================================================
    SERVICE WORKER (for streaming video playback)
 ===================================================== */
 async function registerServiceWorker() {
@@ -7605,6 +7755,34 @@ async function ensureSWReadyForLoad() {
   });
 }
 
+function postCredsToSW() {
+  navigator.serviceWorker.controller.postMessage({
+    type: 'set-credentials',
+    credentials: {
+      origin: state.dav.origin,
+      basePath: state.dav.basePath,
+      user: state.dav.user,
+      pass: state.dav.pass,
+    }
+  });
+}
+
+// A restarted SW (mobile Chrome kills idle ones) has lost the in-memory
+// credentials and asks for them on its next fetch — without this, every
+// range request after the restart 503s and the video freezes mid-stream.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data?.type === 'need-credentials') {
+      if (state.dav?.origin && state.dav.user && navigator.serviceWorker.controller) {
+        dbgLog('SW asked for credentials — resent');
+        postCredsToSW();
+      }
+    } else if (e.data?.type === 'sw-log') {
+      dbgLog('SW ' + e.data.msg);
+    }
+  });
+}
+
 async function sendCredsToSW() {
   if (!navigator.serviceWorker.controller) {
     throw new Error('SW not controlling page');
@@ -7623,15 +7801,7 @@ async function sendCredsToSW() {
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
 
-    navigator.serviceWorker.controller.postMessage({
-      type: 'set-credentials',
-      credentials: {
-        origin: state.dav.origin,
-        basePath: state.dav.basePath,
-        user: state.dav.user,
-        pass: state.dav.pass,
-      }
-    });
+    postCredsToSW();
   });
 }
 
