@@ -1599,16 +1599,17 @@
     100% { opacity: 0; transform: translate(var(--sway), calc(var(--rise) * -1)) scale(0.9); }
   }
 
-  /* Emoji picker bar. position:fixed; JS places it next to the anchor and
-     clamps it into the viewport (single row, so no max-height needed). */
+  /* Emoji picker: fixed top row of favourites + a scrolling grid of the
+     rest. position:fixed; JS places it next to the anchor and clamps it
+     into the viewport. */
   .reaction-picker {
     position: fixed;
     display: flex;
-    gap: 2px;
-    padding: 5px;
+    flex-direction: column;
+    padding: 6px;
     background: rgba(16,16,22,0.92);
     border: 1px solid rgba(255,255,255,0.14);
-    border-radius: 999px;
+    border-radius: 22px;
     box-shadow: 0 8px 26px rgba(0,0,0,0.55);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
@@ -1616,6 +1617,26 @@
     animation: pickerIn 0.16s cubic-bezier(0.3, 0.7, 0.4, 1.3);
   }
   .reaction-picker[hidden] { display: none; }
+  .reaction-pick-top, .reaction-pick-more {
+    display: grid;
+    grid-template-columns: repeat(8, auto);
+    gap: 2px;
+  }
+  .reaction-pick-top {
+    padding-bottom: 5px;
+    margin-bottom: 5px;
+    border-bottom: 1px solid rgba(255,255,255,0.12);
+  }
+  /* The other ~90 scroll inside the picker. Capped by the dynamic viewport
+     (100vh → 100dvh pattern) so it never runs off a short landscape screen. */
+  .reaction-pick-more {
+    max-height: min(176px, calc(100vh - 140px));
+    max-height: min(176px, calc(100dvh - 140px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    scrollbar-width: thin;
+  }
   @keyframes pickerIn {
     from { opacity: 0; transform: translateY(6px) scale(0.9); }
     to   { opacity: 1; transform: none; }
@@ -1640,7 +1661,7 @@
     40%  { transform: scale(1.35); }
     100% { transform: scale(1); }
   }
-  @media (orientation: landscape) and (max-height: 500px) {
+  @media (orientation: landscape) and (max-height: 500px), (max-width: 400px) {
     .reaction-pick { width: 36px; height: 36px; font-size: 21px; }
   }
 
@@ -7478,7 +7499,37 @@ $('chat-input').addEventListener('keydown', (e) => {
    reaction from the quick-react button. Both spawn a floating emoji over the
    video. The reactor is always the connection's peer id, never a payload
    field, and emoji outside REACTION_EMOJIS are dropped. */
-const REACTION_EMOJIS = ['👍', '😂', '😮', '😢', '❤️', '🔥'];
+// Commonly used emoji, roughly by usage frequency (Unicode emoji frequency
+// list) plus a few for movies. No ZWJ sequences — they render as split
+// glyphs on older phones. The first REACTION_TOP_COUNT form the fixed top
+// row of the picker; the rest scroll below it. Badges follow this order.
+// Old clients drop emoji they don't know, so additions are backward-safe.
+const REACTION_EMOJIS = [
+  '👍', '❤️', '😂', '🤣', '😭', '😮', '😱', '🔥', '🙏', '😘',
+  '🥰', '😍', '😊', '🎉', '😁', '💕', '🥺', '😅', '☺️', '🤦',
+  '🤷', '🙄', '😆', '🤗', '😉', '🤔', '👏', '🙂', '😳', '🥳',
+  '😎', '👌', '💜', '😔', '💪', '✨', '💖', '👀', '😋', '😏',
+  '😢', '👉', '💗', '😩', '💯', '💞', '💙', '😃', '😡', '😜',
+  '🙈', '🤞', '😄', '🤤', '🙌', '🤪', '❣️', '😀', '💋', '💀',
+  '👇', '💔', '😌', '💓', '🤩', '🙃', '😬', '🤭', '😐', '😒',
+  '😇', '😈', '🎶', '✌️', '🎊', '🥵', '😞', '💚', '🖤', '😚',
+  '👑', '🍿', '💥', '🙋', '☹️', '😑', '🥴', '👈', '💩', '🎬',
+  '😠', '🤯', '😤', '😴', '🤬', '👎', '😨', '😰', '🤫', '🙊',
+  '🎁', '✅', '😕', '😓', '😖', '😣', '😝', '😛', '🤑', '🤠',
+  '🥱', '🤒', '🤧', '🥶', '😷', '🤢', '🤮', '😲', '😯', '😦',
+  '😧', '🤐', '🤨', '🧐', '😶', '😟', '🙁', '😫', '🥹', '🙀',
+  '😹', '😻', '😿', '😺', '💘', '💝', '💟', '🤍', '🤎', '🧡',
+  '💛', '💌', '💫', '⭐', '🌟', '⚡', '🌈', '☀️', '🌙', '🌹',
+  '🌸', '💐', '🍀', '👊', '✊', '🤙', '🤘', '🤟', '👆', '☝️',
+  '🤌', '🙆', '🙅', '🙇', '💃', '🕺', '🫶', '🫡', '🎂', '🎈',
+  '🏆', '🥇', '🎮', '🎵', '🎤', '📸', '📢', '💸', '💰', '💎',
+  '🚀', '🎯', '🍻', '🍺', '🍷', '🥂', '🍾', '🍕', '🍔', '🍗',
+  '🍜', '🥤', '☕', '🍰', '🐶', '🐱', '🐷', '🐻', '🐼', '🐰',
+  '🐸', '🐵', '🙉', '🦄', '🤡', '🤖', '👽', '👻', '🎃', '💢',
+  '💤', '💦', '💨', '💬', '❗', '❓', '‼️', '⁉️', '❌', '⭕',
+  '🆗', '🆒',
+];
+const REACTION_TOP_COUNT = 8;
 const REACTION_LONG_PRESS_MS = 450;
 const FLOAT_MAX_NODES = 8;
 const FLOAT_SENDER_GAP_MS = 250;
@@ -7628,16 +7679,28 @@ function openReactionPicker(target, anchorEl) {
   const home = fsEl && fsEl.tagName !== 'VIDEO' ? fsEl : document.body;
   if (picker.parentElement !== home) home.appendChild(picker);
   picker.hidden = false;
+  const more = picker.querySelector('.reaction-pick-more');
+  if (more) more.scrollTop = 0;
   if (navigator.vibrate) { try { navigator.vibrate(12); } catch (_) {} }
   // Place above the anchor if there's room, else below; clamp to viewport.
   const vw = window.innerWidth, vh = window.innerHeight;
   const r = anchorEl.getBoundingClientRect();
   const pw = picker.offsetWidth, ph = picker.offsetHeight;
-  let top = r.top - ph - 8;
-  if (top < 8) top = Math.min(r.bottom + 8, vh - ph - 8);
-  let left = r.left + r.width / 2 - pw / 2;
+  let top, left;
+  if (r.top - ph - 8 >= 8) {
+    top = r.top - ph - 8;                      // above
+  } else if (r.bottom + 8 + ph <= vh - 8) {
+    top = r.bottom + 8;                        // below
+  } else {
+    // Short landscape screen: neither fits, so open beside the anchor
+    // rather than on top of it (and of the side buttons).
+    top = r.top + r.height / 2 - ph / 2;
+    left = r.left - pw - 8 >= 8 ? r.left - pw - 8 : r.right + 8;
+  }
+  if (left === undefined) left = r.left + r.width / 2 - pw / 2;
   left = Math.max(8, Math.min(left, vw - pw - 8));
-  picker.style.top = Math.max(8, top) + 'px';
+  top = Math.max(8, Math.min(top, vh - ph - 8));
+  picker.style.top = top + 'px';
   picker.style.left = left + 'px';
   if (target.burst) showControls();
 }
@@ -7648,7 +7711,12 @@ function closeReactionPicker() {
 }
 (function wireReactionPicker() {
   const picker = $('reaction-picker');
-  for (const emoji of REACTION_EMOJIS) {
+  const topRow = document.createElement('div');
+  topRow.className = 'reaction-pick-top';
+  const more = document.createElement('div');
+  more.className = 'reaction-pick-more';
+  picker.append(topRow, more);
+  REACTION_EMOJIS.forEach((emoji, i) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'reaction-pick';
@@ -7667,8 +7735,8 @@ function closeReactionPicker() {
       closeReactionPicker();
       toggleMyReaction(target.msgId, emoji);
     });
-    picker.appendChild(b);
-  }
+    (i < REACTION_TOP_COUNT ? topRow : more).appendChild(b);
+  });
   // Dismiss on any press outside the picker (capture so it runs before
   // the long-press handler that may be about to reopen it).
   document.addEventListener('pointerdown', (e) => {
