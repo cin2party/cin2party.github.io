@@ -1509,6 +1509,14 @@
     flex-direction: column-reverse;
     gap: 12px;
     z-index: 11;
+    transition: opacity 0.25s ease;
+  }
+  /* Fullscreen: same idle-hide as the ✕ — shown on tap, fades out ~10 s
+     later while playing (showControls toggles fs-controls-active). */
+  .video-wrap:fullscreen:not(.fs-controls-active) .video-side-stack,
+  .video-wrap:-webkit-full-screen:not(.fs-controls-active) .video-side-stack {
+    opacity: 0;
+    pointer-events: none;
   }
   .side-btn {
     width: 48px;
@@ -6368,6 +6376,17 @@ $('player').addEventListener('click', (e) => {
   showControls();
 });
 $('controls').addEventListener('click', (e) => e.stopPropagation());
+// The fullscreen overlays only hide while playing, so after a pause they'd
+// stay up until the next tap. Re-arm just the hide timer when playback
+// resumes (not showControls — 'playing' also fires after every rebuffer).
+player.addEventListener('playing', () => {
+  clearTimeout(fsExitTimer);
+  fsExitTimer = setTimeout(() => {
+    if (!player.paused) {
+      document.querySelector('.video-wrap')?.classList.remove('fs-controls-active');
+    }
+  }, 10000);
+});
 $('theater-top').addEventListener('click', (e) => e.stopPropagation());
 showControls();
 
@@ -7642,6 +7661,7 @@ function closeReactionPicker() {
         // Stay open for repeat taps — the point of the quick button.
         sendReactionBurst(emoji);
         b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+        showControls(); // keep the 😊 button up while the user is reacting
         return;
       }
       closeReactionPicker();
