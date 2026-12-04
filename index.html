@@ -837,6 +837,49 @@
     padding: 4px 0;
   }
   .chat-msg.system { align-self: center; max-width: 100%; }
+  /* Long-press opens the reaction picker — keep the OS text-selection /
+     callout menu from fighting it (bubbles only; the input is untouched). */
+  .chat-msg .msg-bubble.reactable {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .msg-reactions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+  }
+  .msg-reactions:empty { display: none; }
+  .chat-msg.self .msg-reactions { justify-content: flex-end; }
+  .react-badge {
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+    color: var(--ink);
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 13px;
+    line-height: 1.4;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .react-badge.mine {
+    border-color: var(--accent);
+    background: rgba(255,87,34,0.16);
+  }
+  .react-add-btn {
+    display: none;
+    margin-left: 6px;
+    border: none;
+    background: transparent;
+    color: var(--ink-low);
+    font-size: 13px;
+    cursor: pointer;
+    padding: 0 2px;
+  }
+  @media (hover: hover) {
+    .chat-msg:hover .react-add-btn { display: inline; }
+  }
 
   .chat-input-row {
     display: flex;
@@ -1454,6 +1497,155 @@
       width: 56px;
       height: 56px;
     }
+  }
+
+  /* Quick-react + fullscreen mic buttons, stacked above the PTT zone
+     (PTT: bottom 96px, 64px tall, plus its status label). */
+  .video-side-stack {
+    position: absolute;
+    right: 22px;
+    bottom: calc(env(safe-area-inset-bottom) + 96px + 64px + 30px);
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 12px;
+    z-index: 11;
+  }
+  .side-btn {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: rgba(20,20,28,0.55);
+    border: 1px solid rgba(255,255,255,0.15);
+    color: var(--ink-dim);
+    display: grid;
+    place-items: center;
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: background 0.2s, border-color 0.2s, color 0.2s, transform 0.15s;
+  }
+  .side-btn:active { transform: scale(0.92); }
+  /* Mic toggle only in fullscreen — outside it the top-bar mic button is right there. */
+  .fs-mic-btn { display: none; }
+  .video-wrap:fullscreen .fs-mic-btn,
+  .video-wrap:-webkit-full-screen .fs-mic-btn { display: grid; }
+  .fs-mic-btn .icon-mic-on { display: none; }
+  .fs-mic-btn.on .icon-mic-on { display: block; }
+  .fs-mic-btn.on .icon-mic-off { display: none; }
+  .fs-mic-btn.on {
+    background: rgba(255,71,87,0.85);
+    border-color: rgba(255,71,87,1);
+    color: #fff;
+    box-shadow: 0 0 18px rgba(255,71,87,0.55);
+  }
+  .fs-mic-btn.acquiring {
+    background: rgba(212,166,87,0.22);
+    border-color: var(--gold);
+    color: var(--gold);
+    animation: ptt-acquire 0.9s ease-in-out infinite;
+  }
+  .video-wrap:fullscreen .video-side-stack,
+  .video-wrap:-webkit-full-screen .video-side-stack {
+    z-index: 2147483647;
+  }
+  @media (orientation: landscape) and (max-height: 500px) {
+    .video-side-stack {
+      right: 18px;
+      bottom: calc(env(safe-area-inset-bottom) + 56px + 56px + 26px);
+      gap: 8px;
+    }
+    .side-btn { width: 42px; height: 42px; font-size: 19px; }
+  }
+
+  /* Floating reaction emoji. */
+  .reaction-float-layer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 29;
+  }
+  .video-wrap:fullscreen .reaction-float-layer,
+  .video-wrap:-webkit-full-screen .reaction-float-layer {
+    z-index: 2147483646;
+  }
+  .reaction-float {
+    position: absolute;
+    bottom: 18%;
+    font-size: 38px;
+    line-height: 1;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.45);
+    animation: reactionFloat 1.8s cubic-bezier(0.25, 0.6, 0.35, 1) forwards;
+    will-change: transform, opacity;
+  }
+  @keyframes reactionFloat {
+    0%   { opacity: 0; transform: translate(0, 0) scale(0.4); }
+    12%  { opacity: 1; transform: translate(0, -12px) scale(1.25); }
+    25%  { transform: translate(calc(var(--sway) * 0.4), calc(var(--rise) * -0.25)) scale(1); }
+    70%  { opacity: 1; }
+    100% { opacity: 0; transform: translate(var(--sway), calc(var(--rise) * -1)) scale(0.9); }
+  }
+
+  /* Emoji picker bar. position:fixed; JS places it next to the anchor and
+     clamps it into the viewport (single row, so no max-height needed). */
+  .reaction-picker {
+    position: fixed;
+    display: flex;
+    gap: 2px;
+    padding: 5px;
+    background: rgba(16,16,22,0.92);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 999px;
+    box-shadow: 0 8px 26px rgba(0,0,0,0.55);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    z-index: 2147483647;
+    animation: pickerIn 0.16s cubic-bezier(0.3, 0.7, 0.4, 1.3);
+  }
+  .reaction-picker[hidden] { display: none; }
+  @keyframes pickerIn {
+    from { opacity: 0; transform: translateY(6px) scale(0.9); }
+    to   { opacity: 1; transform: none; }
+  }
+  .reaction-pick {
+    width: 42px;
+    height: 42px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    font-size: 25px;
+    line-height: 1;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.12s, background 0.12s;
+  }
+  .reaction-pick:hover { background: rgba(255,255,255,0.1); transform: scale(1.15); }
+  .reaction-pick:active { transform: scale(0.9); }
+  .reaction-pick.pop, .react-badge.pop { animation: reactPop 0.35s cubic-bezier(0.3, 0.7, 0.4, 1.5); }
+  @keyframes reactPop {
+    0%   { transform: scale(1); }
+    40%  { transform: scale(1.35); }
+    100% { transform: scale(1); }
+  }
+  @media (orientation: landscape) and (max-height: 500px) {
+    .reaction-pick { width: 36px; height: 36px; font-size: 21px; }
+  }
+
+  /* Tappable chat toasts (react from fullscreen). The container is
+     pointer-events:none so taps elsewhere still reach the player. */
+  .chat-toast.reactable { pointer-events: auto; cursor: pointer; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .reaction-float { animation: reactionFade 1.2s ease forwards; }
+    .reaction-picker, .reaction-pick.pop, .react-badge.pop { animation: none; }
+  }
+  @keyframes reactionFade {
+    0% { opacity: 0; } 20% { opacity: 1; } 100% { opacity: 0; }
   }
 
   /* Floating chat toasts (overlay for fullscreen playback) */
@@ -2174,6 +2366,19 @@
       </svg>
       <span class="ptt-status" id="ptt-status">PTT</span>
     </button>
+    <!-- Quick reaction + fullscreen mic toggle, stacked above the PTT zone.
+         Inside .video-wrap so they're painted in fullscreen. -->
+    <div class="video-side-stack">
+      <button class="side-btn" id="btn-quick-react" type="button" data-i18n-attr-title="react.quick" data-i18n-attr-aria-label="react.quick" aria-label="리액션 보내기" title="리액션 보내기">😊</button>
+      <button class="side-btn fs-mic-btn" id="fs-mic-btn" type="button" data-i18n-attr-title="mic.fsToggle" data-i18n-attr-aria-label="mic.fsToggle" aria-label="마이크 켜기 / 끄기" title="마이크 켜기 / 끄기">
+        <svg class="icon-mic-on" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>
+        <svg class="icon-mic-off" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l20 20"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><path d="M12 19v3"/></svg>
+      </button>
+    </div>
+    <!-- Floating reaction emoji. pointer-events:none, inside .video-wrap. -->
+    <div class="reaction-float-layer" id="reaction-float-layer" aria-hidden="true"></div>
+    <!-- Emoji picker, re-parented to <body> or the fullscreen element on open. -->
+    <div class="reaction-picker" id="reaction-picker" role="toolbar" data-i18n-attr-aria-label="react.picker" aria-label="이모지 반응" hidden></div>
   </div>
 
   <div class="controls" id="controls">
@@ -2674,6 +2879,10 @@ const STRINGS = {
     'mic.toastOnVad': '🎙️ 마이크 켜짐 (말할 때만 송출)',
     'mic.toastOnAlways': '🎙️ 마이크 켜짐 (항상 송출)',
     'mic.toastTopOn': '상단 마이크 버튼이 켜져 있습니다',
+    'mic.fsToggle': '마이크 켜기 / 끄기',
+    'react.quick': '리액션 보내기',
+    'react.add': '반응 추가',
+    'react.picker': '이모지 반응',
 
     'leave.confirm': '파티에서 나가시겠습니까?',
     'lang.label': '언어',
@@ -2926,6 +3135,10 @@ const STRINGS = {
     'mic.toastOnVad': '🎙️ Mic on (only when speaking)',
     'mic.toastOnAlways': '🎙️ Mic on (always sending)',
     'mic.toastTopOn': 'The top mic button is on',
+    'mic.fsToggle': 'Mic on / off',
+    'react.quick': 'Send a reaction',
+    'react.add': 'Add reaction',
+    'react.picker': 'Emoji reactions',
 
     'leave.confirm': 'Leave the party?',
     'lang.label': 'Language',
@@ -4417,7 +4630,25 @@ function handleData(fromId, data) {
       break;
 
     case 'chat':
-      addChatMsg(data.name, data.text, false);
+      addChatMsg(data.name, data.text, false, receivedChatId(fromId, data.id));
+      break;
+
+    case 'chat-react':
+      handleChatReact(fromId, data);
+      break;
+
+    case 'reaction-burst':
+      if (REACTION_EMOJIS.includes(data.emoji)) spawnFloatingEmoji(data.emoji, fromId);
+      break;
+
+    case 'clock-ping':
+      if (state.isHost && typeof data.t0 === 'number') {
+        sendToPeer(fromId, { type: 'clock-pong', t0: data.t0, hostNow: Date.now() });
+      }
+      break;
+
+    case 'clock-pong':
+      handleClockPong(fromId, data);
       break;
 
     case 'sync':
@@ -4479,21 +4710,47 @@ function handleData(fromId, data) {
 
       // GUEST drift correction: if heartbeat includes playback state, check our drift
       if (!state.isHost && data.playback && state.videoUrl) {
-        const drift = (Date.now() - data.ts) / 1000;
-        const expectedTime = data.playback.paused ? data.playback.time : data.playback.time + drift;
+        const expectedTime = data.playback.paused ? data.playback.time : data.playback.time + secondsSinceHost(data.ts);
         const myTime = player.currentTime;
-        const diff = Math.abs(myTime - expectedTime);
+        const delta = expectedTime - myTime; // > 0 → I'm behind the host
+        const diff = Math.abs(delta);
+        const hostPaused = !!data.playback.paused;
 
         // Always log drift for debugging
-        console.log('[drift] host-t:', expectedTime.toFixed(1), 'my-t:', myTime.toFixed(1), 'diff:', diff.toFixed(1), 'readyState:', player.readyState);
+        console.log('[drift] host-t:', expectedTime.toFixed(2), 'my-t:', myTime.toFixed(2), 'delta:', delta.toFixed(2),
+          'rate:', player.playbackRate, 'readyState:', player.readyState, 'clock-offset:', Math.round(hostClockOffset()));
 
-        // Tight threshold for tight sync. Even tighter when recovering from background.
-        const threshold = state.recoveringFromBackground ? 0.3 : 0.7;
+        // Decide between soft (playbackRate) and hard (seek) correction.
+        // A seek opens a new range request, so a guest on a slow link that
+        // seeks on every small drift just rebuffers and falls behind again.
+        // Small drift is closed by playing slightly faster/slower instead.
+        let hardSeek = false;
+        if (state.recoveringFromBackground) {
+          hardSeek = diff > 0.3;
+        } else if (hostPaused) {
+          resetSyncRate();
+          hardSeek = !player.paused || diff > 0.7;
+        } else if (player.paused) {
+          hardSeek = diff > 0.7;
+        } else if (player.seeking || player.readyState < 3) {
+          // Still buffering toward the current position — another seek
+          // would only restart that. Re-decide on the next heartbeat.
+          resetSyncRate();
+          dbgLog(`drift ${delta.toFixed(2)}s while buffering rs=${player.readyState} — wait`);
+        } else if (diff > SYNC_HARD_SEEK_S) {
+          hardSeek = true;
+        } else if (diff > SYNC_DEADBAND_S) {
+          const step = diff > 1 ? 0.1 : 0.05;
+          setSyncRate(delta > 0 ? 1 + step : 1 - step);
+        } else {
+          resetSyncRate();
+        }
 
-        if (diff > threshold && player.readyState >= 1) {
+        if (hardSeek && player.readyState >= 1) {
           console.log('[drift] CORRECTING — seeking from', myTime.toFixed(1), 'to', expectedTime.toFixed(1),
             state.recoveringFromBackground ? '(recovering)' : '');
           suppressSyncFor(() => {
+            resetSyncRate();
             player.currentTime = expectedTime;
             // Also match play/pause state
             if (data.playback.paused && !player.paused) {
@@ -4842,6 +5099,8 @@ async function promoteSelfToHost() {
   state.dav = state.hostBackup.dav;
   state.isHost = true;
   state.hostId = state.myId;
+  // I'm the reference clock now — drop any drift-correction rate.
+  resetSyncRate();
 
   // Generate new room code suffix so room indicator updates
   const newRoomCode = state.roomCode + '*';
@@ -5275,6 +5534,70 @@ function isSyncSuppressed() {
   return (state.syncSuppressionDepth || 0) > 0;
 }
 
+/* === Sync correction: clock offset + soft drift correction ===
+   Latency to the host used to be Date.now() - data.ts, i.e. two different
+   phones' clocks subtracted — a second of clock skew became a permanent
+   second of "drift". Guests now ping the host (clock-ping / clock-pong) and
+   keep the offset from the lowest-RTT recent sample, NTP-style.
+   Drift itself is corrected by nudging playbackRate (see host-heartbeat);
+   only large gaps seek. Rate changes are local only — nothing listens to
+   ratechange for broadcasting. */
+const SYNC_DEADBAND_S = 0.25;
+const SYNC_HARD_SEEK_S = 2.5;
+const CLOCK_SAMPLES_MAX = 8;
+// Host clock minus mine, in ms. 0 until we have a sample from the current host.
+function hostClockOffset() {
+  const samples = state.clockSamples;
+  if (!samples || !samples.length || state.clockHostId !== state.hostId) return 0;
+  let best = samples[0];
+  for (const smp of samples) if (smp.rtt < best.rtt) best = smp;
+  return best.offset;
+}
+function secondsSinceHost(ts) {
+  return Math.max(0, (Date.now() + hostClockOffset() - ts) / 1000);
+}
+function resetClockSync() {
+  state.clockSamples = [];
+  state.clockHostId = null;
+  state.clockLastPing = 0;
+}
+function handleClockPong(fromId, data) {
+  if (fromId !== state.hostId || typeof data.t0 !== 'number' || typeof data.hostNow !== 'number') return;
+  const t1 = Date.now();
+  const rtt = t1 - data.t0;
+  if (rtt < 0 || rtt > 10000) return;
+  if (state.clockHostId !== fromId) {
+    state.clockSamples = [];
+    state.clockHostId = fromId;
+  }
+  state.clockSamples.push({ rtt, offset: data.hostNow - (data.t0 + t1) / 2 });
+  if (state.clockSamples.length > CLOCK_SAMPLES_MAX) state.clockSamples.shift();
+  console.log('[clock] rtt', rtt, 'ms, offset now', Math.round(hostClockOffset()), 'ms');
+}
+// Guests: ping every second until we have 3 samples from the current host
+// (join / host change), then every 8 s to follow the rolling window.
+setInterval(() => {
+  if (state.isHost || !state.hostId || !state.connections.has(state.hostId)) return;
+  const warm = state.clockHostId === state.hostId && (state.clockSamples || []).length >= 3;
+  const now = Date.now();
+  if (now - (state.clockLastPing || 0) < (warm ? 8000 : 1000)) return;
+  state.clockLastPing = now;
+  sendToPeer(state.hostId, { type: 'clock-ping', t0: now });
+}, 1000);
+
+function setSyncRate(rate) {
+  if (player.playbackRate !== rate) {
+    player.playbackRate = rate;
+    dbgLog(`sync rate ${rate}`);
+  }
+}
+function resetSyncRate() {
+  if (player.playbackRate !== 1) player.playbackRate = 1;
+}
+// A paused player has nothing to catch up on; start the next drift
+// correction from 1×.
+player.addEventListener('pause', resetSyncRate);
+
 player.addEventListener('play', () => {
   $('icon-play').style.display = 'none';
   $('icon-pause').style.display = '';
@@ -5428,8 +5751,7 @@ function userSeek(targetTime) {
 }
 
 function handleRemoteSync(data) {
-  const drift = (Date.now() - data.ts) / 1000;
-  const targetTime = data.action === 'play' ? data.time + drift : data.time;
+  const targetTime = data.action === 'play' ? data.time + secondsSinceHost(data.ts) : data.time;
 
   console.log('[sync<-]', data.action, 'remote-t:', data.time.toFixed(2), 'target:', targetTime.toFixed(2), 'my-t:', player.currentTime.toFixed(2), 'paused:', player.paused, 'recovering:', !!state.recoveringFromBackground);
 
@@ -5444,6 +5766,8 @@ function handleRemoteSync(data) {
   const myTime = player.currentTime;
 
   suppressSyncFor(() => {
+    // An explicit host action restarts the soft drift correction from 1×.
+    resetSyncRate();
     if (Math.abs(player.currentTime - targetTime) > threshold) {
       console.log('[sync] seek to', targetTime.toFixed(2), forceSeek ? '(forced after background)' : '');
       player.currentTime = targetTime;
@@ -5564,6 +5888,9 @@ function applyHostBodyClass() {
   // Drives `.host-only` visibility — flips when isHost changes (initial
   // create vs join, host promotion, host yield).
   document.body.classList.toggle('is-guest', !state.isHost);
+  // The host is the reference clock — a promoted guest must not keep
+  // playing at a drift-correction rate.
+  if (state.isHost) resetSyncRate();
 }
 
 function refreshQueueUI() {
@@ -6770,7 +7097,10 @@ function disableMic() {
   stopDucking();
 }
 
-$('btn-mic').addEventListener('click', async () => {
+// Latched (toggle) mic — shared by the top-bar button and the fullscreen
+// mic button so both go through the same enable/disable path.
+async function toggleLatchedMic() {
+  if (state.micStarting) return;
   if (state.micOn) {
     if (state.micPtt) {
       toast(t('mic.toastPttBusy'));
@@ -6779,14 +7109,38 @@ $('btn-mic').addEventListener('click', async () => {
     disableMic();
     toast(t('mic.toastOff'));
   } else {
-    const ok = await enableMic();
+    // Gold "acquiring" on the fullscreen button until getUserMedia resolves —
+    // on a Classic-BT headset that's the A2DP→SCO switch (see PTT notes).
+    $('fs-mic-btn').classList.add('acquiring');
+    let ok = false;
+    try {
+      ok = await enableMic();
+    } finally {
+      $('fs-mic-btn').classList.remove('acquiring');
+    }
     if (ok) {
       toast(state.vadEnabled
         ? t('mic.toastOnVad')
         : t('mic.toastOnAlways'));
     }
   }
+}
+$('btn-mic').addEventListener('click', toggleLatchedMic);
+$('fs-mic-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  toggleLatchedMic();
+  showControls();
 });
+// Mirror the top-bar button's state (it's the one enableMic/disableMic and
+// cleanup() update). A PTT hold also sets it active, but that isn't a
+// latched mic — show the fullscreen button as off then.
+(function mirrorFsMic() {
+  const sync = () => {
+    $('fs-mic-btn').classList.toggle('on', $('btn-mic').classList.contains('active') && !state.micPtt);
+  };
+  new MutationObserver(sync).observe($('btn-mic'), { attributes: true, attributeFilter: ['class'] });
+  sync();
+})();
 
 /* =====================================================
    PUSH-TO-TALK
@@ -6958,7 +7312,7 @@ document.addEventListener('webkitfullscreenchange', _fsExitClear);
 player.addEventListener('webkitendfullscreen', _fsExitClear);
 
 /* === Chat === */
-function addChatMsg(name, text, self) {
+function addChatMsg(name, text, self, msgId) {
   const wrap = $('chat-messages');
   const msg = document.createElement('div');
   msg.className = 'chat-msg' + (self ? ' self' : '');
@@ -6967,6 +7321,7 @@ function addChatMsg(name, text, self) {
     <div class="msg-meta" style="${self ? '' : 'color:' + color}">${escapeHtml(name)}</div>
     <div class="msg-bubble">${escapeHtml(text)}</div>
   `;
+  if (msgId) attachReactionUi(msg, msgId);
   wrap.appendChild(msg);
   wrap.scrollTop = wrap.scrollHeight;
 
@@ -6978,7 +7333,7 @@ function addChatMsg(name, text, self) {
   // Show floating toast over the video (especially useful in fullscreen)
   // Show for everyone except your own messages on your own screen
   if (!state.panelOpen) {
-    showChatToast(name, text, self, color);
+    showChatToast(name, text, self, color, msgId);
   }
 }
 function addSystemMsg(text) {
@@ -7020,7 +7375,7 @@ function clearFsUnread() {
   });
   updateFsUnreadPill();
 }
-function showChatToast(name, text, self, color) {
+function showChatToast(name, text, self, color, msgId) {
   const container = $('chat-toasts');
   if (!container) return;
 
@@ -7028,6 +7383,15 @@ function showChatToast(name, text, self, color) {
   const toast = document.createElement('div');
   toast.className = 'chat-toast' + (self ? ' self' : '') + (fs ? ' pinned' : '');
   toast.innerHTML = `<span class="toast-name" style="color:${self ? '#ffb89e' : color}">${escapeHtml(name)}</span>${escapeHtml(text)}`;
+  // Tap a toast to react to that message — the only way to reach the
+  // picker in fullscreen, where the chat panel isn't painted.
+  if (msgId) {
+    toast.classList.add('reactable');
+    toast.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openReactionPicker({ msgId }, toast);
+    });
+  }
 
   if (fs) {
     // Demote any previously-pinned toast so only the latest stays put.
@@ -7079,14 +7443,233 @@ function sendChat() {
   const input = $('chat-input');
   const text = input.value.trim();
   if (!text) return;
-  addChatMsg(state.myName, text, true);
-  broadcast({ type: 'chat', name: state.myName, text });
+  const id = `${state.myId}-${state.chatSeq = (state.chatSeq || 0) + 1}`;
+  addChatMsg(state.myName, text, true, id);
+  broadcast({ type: 'chat', id, name: state.myName, text });
   input.value = '';
 }
 $('btn-send-chat').addEventListener('click', sendChat);
 $('chat-input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') sendChat();
 });
+
+/* === Chat reactions ===
+   Messages carry an id (`<sender peerId>-<n>`). chat-react {msgId, emoji, on}
+   toggles the sender's reaction; reaction-burst {emoji} is a free-floating
+   reaction from the quick-react button. Both spawn a floating emoji over the
+   video. The reactor is always the connection's peer id, never a payload
+   field, and emoji outside REACTION_EMOJIS are dropped. */
+const REACTION_EMOJIS = ['👍', '😂', '😮', '😢', '❤️', '🔥'];
+const REACTION_LONG_PRESS_MS = 450;
+const FLOAT_MAX_NODES = 8;
+const FLOAT_SENDER_GAP_MS = 250;
+// msgId → { el, counts: Map<emoji, Set<peerId>> }
+state.chatReactions = new Map();
+state.floatLastBySender = new Map();
+
+// Accept a remote message id only if it's namespaced by the sender, so a
+// peer can't collide with (and hijack reactions on) someone else's message.
+function receivedChatId(fromId, id) {
+  return typeof id === 'string' && id.length < 120 && id.startsWith(fromId + '-') ? id : null;
+}
+
+function resetReactions() {
+  state.chatReactions.clear();
+  state.floatLastBySender.clear();
+  state.chatSeq = 0;
+  closeReactionPicker();
+  const layer = $('reaction-float-layer');
+  if (layer) layer.innerHTML = '';
+}
+
+function attachReactionUi(msgEl, msgId) {
+  msgEl.dataset.msgId = msgId;
+  state.chatReactions.set(msgId, { el: msgEl, counts: new Map() });
+  const bubble = msgEl.querySelector('.msg-bubble');
+  bubble.classList.add('reactable');
+  const badges = document.createElement('div');
+  badges.className = 'msg-reactions';
+  msgEl.appendChild(badges);
+
+  // Hover affordance for mouse users; touch uses long-press.
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button';
+  addBtn.className = 'react-add-btn';
+  addBtn.textContent = '☺';
+  addBtn.title = t('react.add');
+  addBtn.setAttribute('aria-label', t('react.add'));
+  addBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openReactionPicker({ msgId }, bubble);
+  });
+  msgEl.querySelector('.msg-meta').appendChild(addBtn);
+
+  bubble.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    openReactionPicker({ msgId }, bubble);
+  });
+  let timer = null, sx = 0, sy = 0;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  bubble.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    sx = e.clientX; sy = e.clientY;
+    cancel();
+    timer = setTimeout(() => {
+      timer = null;
+      openReactionPicker({ msgId }, bubble);
+    }, REACTION_LONG_PRESS_MS);
+  });
+  bubble.addEventListener('pointermove', (e) => {
+    if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancel();
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => bubble.addEventListener(ev, cancel));
+}
+
+function setReaction(msgId, emoji, peerId, on) {
+  const entry = state.chatReactions.get(msgId);
+  if (!entry) return false;
+  let set = entry.counts.get(emoji);
+  if (!set) entry.counts.set(emoji, set = new Set());
+  const had = set.has(peerId);
+  if (on === had) return false;
+  if (on) set.add(peerId); else set.delete(peerId);
+  if (!set.size) entry.counts.delete(emoji);
+  renderReactionBadges(entry, on ? emoji : null);
+  return true;
+}
+
+function renderReactionBadges(entry, poppedEmoji) {
+  const wrap = entry.el.querySelector('.msg-reactions');
+  wrap.innerHTML = '';
+  for (const emoji of REACTION_EMOJIS) {
+    const set = entry.counts.get(emoji);
+    if (!set || !set.size) continue;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'react-badge' + (set.has(state.myId) ? ' mine' : '') + (emoji === poppedEmoji ? ' pop' : '');
+    b.textContent = `${emoji} ${set.size}`;
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleMyReaction(entry.el.dataset.msgId, emoji);
+    });
+    wrap.appendChild(b);
+  }
+}
+
+function toggleMyReaction(msgId, emoji) {
+  const entry = state.chatReactions.get(msgId);
+  if (!entry || !REACTION_EMOJIS.includes(emoji)) return;
+  const on = !(entry.counts.get(emoji)?.has(state.myId));
+  if (!setReaction(msgId, emoji, state.myId, on)) return;
+  broadcast({ type: 'chat-react', msgId, emoji, on });
+  if (on) spawnFloatingEmoji(emoji, state.myId);
+}
+
+function handleChatReact(fromId, data) {
+  if (typeof data.msgId !== 'string' || !REACTION_EMOJIS.includes(data.emoji)) return;
+  const on = data.on === true;
+  if (setReaction(data.msgId, data.emoji, fromId, on) && on) {
+    spawnFloatingEmoji(data.emoji, fromId);
+  }
+}
+
+function sendReactionBurst(emoji) {
+  if (!REACTION_EMOJIS.includes(emoji)) return;
+  broadcast({ type: 'reaction-burst', emoji });
+  spawnFloatingEmoji(emoji, state.myId);
+}
+
+// Floating emoji over the video. Capped in count and per sender so a
+// spammer can't flood everyone's screen.
+function spawnFloatingEmoji(emoji, senderId) {
+  const layer = $('reaction-float-layer');
+  if (!layer || layer.childElementCount >= FLOAT_MAX_NODES) return;
+  const now = Date.now();
+  if (now - (state.floatLastBySender.get(senderId) || 0) < FLOAT_SENDER_GAP_MS) return;
+  state.floatLastBySender.set(senderId, now);
+  const node = document.createElement('span');
+  node.className = 'reaction-float';
+  node.textContent = emoji;
+  node.style.left = (62 + Math.random() * 28) + '%';
+  node.style.setProperty('--rise', Math.round(Math.max(120, layer.clientHeight * 0.5)) + 'px');
+  node.style.setProperty('--sway', Math.round((Math.random() - 0.5) * 60) + 'px');
+  node.addEventListener('animationend', () => node.remove());
+  // Fallback in case animationend never fires (element hidden, etc.).
+  setTimeout(() => node.remove(), 3000);
+  layer.appendChild(node);
+}
+
+/* Picker — one shared element, re-parented into the fullscreen element
+   while fullscreen is active (otherwise it wouldn't be painted). */
+let reactionPickerTarget = null; // { msgId } or { burst: true }
+function openReactionPicker(target, anchorEl) {
+  const picker = $('reaction-picker');
+  reactionPickerTarget = target;
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  const home = fsEl && fsEl.tagName !== 'VIDEO' ? fsEl : document.body;
+  if (picker.parentElement !== home) home.appendChild(picker);
+  picker.hidden = false;
+  if (navigator.vibrate) { try { navigator.vibrate(12); } catch (_) {} }
+  // Place above the anchor if there's room, else below; clamp to viewport.
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const r = anchorEl.getBoundingClientRect();
+  const pw = picker.offsetWidth, ph = picker.offsetHeight;
+  let top = r.top - ph - 8;
+  if (top < 8) top = Math.min(r.bottom + 8, vh - ph - 8);
+  let left = r.left + r.width / 2 - pw / 2;
+  left = Math.max(8, Math.min(left, vw - pw - 8));
+  picker.style.top = Math.max(8, top) + 'px';
+  picker.style.left = left + 'px';
+  if (target.burst) showControls();
+}
+function closeReactionPicker() {
+  const picker = $('reaction-picker');
+  if (picker) picker.hidden = true;
+  reactionPickerTarget = null;
+}
+(function wireReactionPicker() {
+  const picker = $('reaction-picker');
+  for (const emoji of REACTION_EMOJIS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'reaction-pick';
+    b.textContent = emoji;
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const target = reactionPickerTarget;
+      if (!target) return;
+      if (target.burst) {
+        // Stay open for repeat taps — the point of the quick button.
+        sendReactionBurst(emoji);
+        b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+        return;
+      }
+      closeReactionPicker();
+      toggleMyReaction(target.msgId, emoji);
+    });
+    picker.appendChild(b);
+  }
+  // Dismiss on any press outside the picker (capture so it runs before
+  // the long-press handler that may be about to reopen it).
+  document.addEventListener('pointerdown', (e) => {
+    if (picker.hidden || picker.contains(e.target)) return;
+    if (e.target.closest && e.target.closest('#btn-quick-react')) return;
+    closeReactionPicker();
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeReactionPicker(); });
+  document.addEventListener('fullscreenchange', closeReactionPicker);
+  document.addEventListener('webkitfullscreenchange', closeReactionPicker);
+  window.addEventListener('orientationchange', closeReactionPicker);
+
+  $('btn-quick-react').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!picker.hidden && reactionPickerTarget && reactionPickerTarget.burst) {
+      closeReactionPicker();
+      return;
+    }
+    openReactionPicker({ burst: true }, e.currentTarget);
+  });
+})();
 
 /* === Participants === */
 function renderParticipants() {
@@ -7224,6 +7807,9 @@ function cleanup() {
   // Reset the suspicious-reset detector's reference so a stale time from this
   // session can't fire on the next room's first seek.
   lastKnownTime = 0;
+  resetSyncRate();
+  resetClockSync();
+  resetReactions();
   stopHostHeartbeat();
   stopHostWatchdog();
   // Stop the ducking rAF loop. Without this it keeps running indefinitely
