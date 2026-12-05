@@ -1511,10 +1511,10 @@
     z-index: 11;
     transition: opacity 0.25s ease;
   }
-  /* Fullscreen: same idle-hide as the ✕ — shown on tap, fades out ~10 s
-     later while playing (showControls toggles fs-controls-active). */
-  .video-wrap:fullscreen:not(.fs-controls-active) .video-side-stack,
-  .video-wrap:-webkit-full-screen:not(.fs-controls-active) .video-side-stack {
+  /* Same idle-hide as the fullscreen ✕, in and out of fullscreen — shown on
+     tap, fades out ~10 s later while playing (showControls toggles
+     fs-controls-active). */
+  .video-wrap:not(.fs-controls-active) .video-side-stack {
     opacity: 0;
     pointer-events: none;
   }
@@ -2008,6 +2008,26 @@
     flex-shrink: 0;
   }
   .btn-tiny:hover { background: rgba(255, 255, 255, 0.1); }
+  .btn-tiny.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  /* ▶ on each video row of the queue sheet: start that movie right away
+     instead of queueing it. */
+  .queue-play-btn {
+    width: 40px; height: 40px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 87, 34, 0.5);
+    background: rgba(255, 87, 34, 0.12);
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .queue-play-btn:active { transform: scale(0.92); }
   .queue-sheet-crumbs {
     padding: 8px 14px;
     font-size: 11px;
@@ -2639,6 +2659,7 @@
     </div>
     <div class="queue-sheet-current" id="queue-sheet-current" hidden>
       <span data-i18n="queue.currentLabel">큐: </span><strong id="queue-sheet-current-name"></strong>
+      <button class="btn-tiny primary" id="btn-queue-play-now" data-i18n="queue.btnPlayNow">▶ 지금 시작</button>
       <button class="btn-tiny" id="btn-queue-clear" data-i18n="queue.btnCancel">취소</button>
     </div>
     <div class="queue-sheet-crumbs" id="queue-crumbs"></div>
@@ -2877,6 +2898,8 @@ const STRINGS = {
     'queue.close': '닫기',
     'queue.currentLabel': '큐: ',
     'queue.btnCancel': '취소',
+    'queue.btnPlayNow': '▶ 지금 시작',
+    'queue.playNowTitle': '지금 바로 시작',
     'queue.btnUp': '상위 폴더',
     'queue.toastAlreadyPlaying': '이미 재생 중인 영화입니다',
     'queue.toastQueuedFmt': '📋 다음 영화 큐: {name}',
@@ -3133,6 +3156,8 @@ const STRINGS = {
     'queue.close': 'Close',
     'queue.currentLabel': 'Queue: ',
     'queue.btnCancel': 'Cancel',
+    'queue.btnPlayNow': '▶ Play now',
+    'queue.playNowTitle': 'Start now',
     'queue.btnUp': 'Parent folder',
     'queue.toastAlreadyPlaying': 'Already playing this movie',
     'queue.toastQueuedFmt': '📋 Queued next movie: {name}',
@@ -6023,6 +6048,21 @@ function renderQueueList(items) {
       el.style.opacity = '0.4';
       el.style.pointerEvents = 'none';
     }
+    if (isVideo) {
+      const play = document.createElement('button');
+      play.className = 'queue-play-btn';
+      play.title = t('queue.playNowTitle');
+      play.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+      play.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.selectedFile && state.selectedFile.path === item.path) {
+          toast(t('queue.toastAlreadyPlaying'));
+          return;
+        }
+        playNowFromQueue(item);
+      });
+      el.appendChild(play);
+    }
     el.addEventListener('click', () => {
       if (item.isDir) {
         state.queueBrowseStack.push(item.path);
@@ -6132,6 +6172,20 @@ async function advanceToQueuedFile() {
   });
 }
 
+// Start a movie right away from the queue sheet (row ▶ or "지금 시작").
+// Reuses the auto-transition path; a different file that was already
+// queued stays queued after the switch. The tap is a user gesture, so
+// play() inside advanceToQueuedFile isn't autoplay-blocked.
+async function playNowFromQueue(file) {
+  if (!state.isHost) return;
+  cancelQueueAutoTransition({ silent: true });
+  const keep = state.queuedFile && state.queuedFile.path !== file.path ? state.queuedFile : null;
+  closeQueueSheet();
+  state.queuedFile = file;
+  await advanceToQueuedFile();
+  if (keep) setQueuedFile(keep);
+}
+
 // Auto-transition trigger: only the host advances the queue
 player.addEventListener('ended', () => {
   if (!state.isHost) return;
@@ -6152,6 +6206,9 @@ $('btn-queue-up').addEventListener('click', () => {
   if (state.queueBrowseStack.length <= 1) return;
   state.queueBrowseStack.pop();
   loadQueueDirectory(state.queueBrowseStack[state.queueBrowseStack.length - 1]);
+});
+$('btn-queue-play-now').addEventListener('click', () => {
+  if (state.queuedFile) playNowFromQueue(state.queuedFile);
 });
 $('btn-queue-clear').addEventListener('click', () => {
   clearQueuedFile();
