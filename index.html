@@ -736,6 +736,23 @@
     background: rgba(212, 166, 87, 0.18);
   }
   .spacer { flex: 1; }
+  /* Narrow phones (360–420 px portrait): the 9-item row needs ~480 px at
+     the desktop sizes, so the fullscreen button got clipped and the play
+     button squashed. Shrink gaps/buttons and let the time wrap at the
+     slash onto two lines. */
+  @media (max-width: 440px) {
+    .control-row { gap: 2px; padding: 0; }
+    .control-row > button { flex-shrink: 0; }
+    .control-row .icon-btn { width: 34px; height: 34px; }
+    .play-btn { width: 44px; height: 44px; }
+    .time-text {
+      min-width: 0;
+      font-size: 11px;
+      line-height: 1.25;
+      text-align: center;
+      padding: 0 4px;
+    }
+  }
 
   /* ========== SIDE PANEL (chat / participants) ========== */
   .side-panel {
@@ -6138,8 +6155,8 @@ async function advanceToQueuedFile() {
   //      timestamp every time the new movie tries to play.
   //   3. The previous movie's blob URL leaks if not revoked here.
   //
-  // Subtitle <track> elements accumulate across transitions; tolerated
-  // for now (browser ignores mismatched tracks, no crash).
+  // The previous movie's subtitle <track>s are removed by
+  // autoLoadSubtitles() → clearSubtitleTracks() inside loadVideo().
   player.src = '';
   state.videoUrl = null;
   if (state.videoBlobUrl) {
@@ -8064,7 +8081,25 @@ function cleanup() {
 // res.text() decides given the response's Content-Type). Subtitle files
 // in legacy encodings (CP949/EUC-KR/CP1252) will mojibake. Same
 // limitation as the manual file picker — re-save the .srt as UTF-8.
+// Drop every <track> (auto and manual) before a new movie loads. Without
+// this the previous episode's tracks stay in the menu and can win the
+// auto-pick. The fresh autoSubBlobUrls array also aborts an in-flight
+// autoLoadSubtitles() for the old movie (it compares slot identity).
+function clearSubtitleTracks() {
+  for (const el of player.querySelectorAll('track')) el.remove();
+  for (const url of state.autoSubBlobUrls || []) {
+    try { URL.revokeObjectURL(url); } catch (e) {}
+  }
+  state.autoSubBlobUrls = [];
+  if (state.lastSubBlobUrl) {
+    try { URL.revokeObjectURL(state.lastSubBlobUrl); } catch (e) {}
+    state.lastSubBlobUrl = null;
+  }
+  refreshSubMenu();
+}
+
 async function autoLoadSubtitles() {
+  clearSubtitleTracks();
   if (!state.selectedFile?.path || !state.dav?.origin) return;
 
   // Snapshot the blob-URL array at entry. cleanup() resets the field to a
@@ -8112,6 +8147,8 @@ async function autoLoadSubtitles() {
   });
 
   if (!subFiles.length) return;
+  // Stable menu order: kor, kor28, kor29, kor30 (numeric, not PROPFIND order)
+  subFiles.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 
   let added = 0;
   for (const sub of subFiles) {
@@ -8145,9 +8182,14 @@ async function autoLoadSubtitles() {
       const track = document.createElement('track');
       track.kind = 'subtitles';
       track.label = label;
-      // srclang is informational; we don't rely on it for selection logic.
-      const langMatch = label.match(/^([a-z]{2,3})(?:[._-]|$)/i);
-      track.srclang = langMatch ? langMatch[1].toLowerCase() : 'ko';
+      // Language from the label's leading code. Release groups number their
+      // variants (kor28, kor29, eng4), so digits may follow the code. The
+      // bare-basename track (no suffix) is assumed Korean; anything else
+      // unrecognised gets no language rather than a wrong one.
+      const langMatch = label.match(/^([a-z]{2,3})\d*(?:[._-]|$)/i);
+      track.srclang = langMatch ? langMatch[1].toLowerCase()
+        : (label === t('subs.itemAutoLabel') ? 'ko' : '');
+      track.dataset.size = sub.size || 0;
       track.src = blobUrl;
       player.appendChild(track);
       added++;
@@ -8158,18 +8200,25 @@ async function autoLoadSubtitles() {
 
   if (!added) return;
 
-  // Pick a track to auto-show: Korean preferred, else the first one.
-  // Brief delay lets the browser finish parsing the appended <track>s.
+  // Pick a track to auto-show. Korean first: a plain "kor"/"ko" (or the
+  // bare-basename) track, else the largest Korean file — numbered variants
+  // are often forced-only (a few lines) or SDH. No Korean → the first track.
+  // TextTrack exposes srclang as `.language`. Brief delay lets the browser
+  // finish parsing the appended <track>s.
   setTimeout(() => {
     if (aborted()) return;
     const tracks = Array.from(player.textTracks);
     if (!tracks.length) return;
-    for (const t of tracks) t.mode = 'disabled';
-    const ko = tracks.find(t =>
-      /^kor?$/i.test(t.srclang || '') ||
-      /^(ko|kor|korean|한국어)$/i.test(t.label || '')
-    );
-    (ko || tracks[0]).mode = 'showing';
+    for (const tr of tracks) tr.mode = 'disabled';
+    const autoLabel = t('subs.itemAutoLabel');
+    const kos = tracks.filter(tr =>
+      /^kor?$/i.test(tr.language || '') || /^(korean|한국어)$/i.test(tr.label || ''));
+    const sizeOf = tr => Number(player.querySelector(`track[label="${CSS.escape(tr.label)}"]`)?.dataset.size || 0);
+    const pick =
+      kos.find(tr => /^(ko|kor|korean|한국어)$/i.test(tr.label) || tr.label === autoLabel) ||
+      kos.slice().sort((a, b) => sizeOf(b) - sizeOf(a))[0] ||
+      tracks[0];
+    pick.mode = 'showing';
     refreshSubMenu();
   }, 100);
 
