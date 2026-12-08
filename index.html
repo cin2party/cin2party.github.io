@@ -609,11 +609,8 @@
     height: 100vh;
     height: 100dvh;
   }
-  /* Pin the video to the wrapper's edges instead of sizing it through the
-     grid track. Native subtitles (::cue) are drawn at the bottom of the
-     <video> box, not of the letterboxed picture — if the box ends up taller
-     than the screen (mobile landscape vh quirks), the picture still looks
-     fine but the subtitle line lands below the screen edge. */
+  /* Pin the video to the wrapper's edges so its box stays within the
+     dynamic fullscreen viewport. */
   .video-wrap:fullscreen video#player,
   .video-wrap:-webkit-full-screen video#player {
     position: absolute;
@@ -640,11 +637,35 @@
     font: 10px/1.35 'JetBrains Mono', monospace; white-space: pre-wrap;
     pointer-events: none;
   }
-  video#player::cue {
-    background: rgba(0,0,0,0.6);
+  #sub-overlay {
+    position: absolute;
+    top: max(var(--sub-top, 0px), env(safe-area-inset-top));
+    bottom: max(var(--sub-bottom, 8px), calc(8px + env(safe-area-inset-bottom)));
+    left: max(var(--sub-left, 5%), env(safe-area-inset-left));
+    right: max(var(--sub-right, 5%), env(safe-area-inset-right));
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 9;
+  }
+  #sub-cues {
+    max-width: 100%;
+    max-height: 100%;
+    padding: 0 3px;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    text-align: center;
     color: #fff;
-    font-family: 'Noto Sans KR', sans-serif;
-    line-height: 1.4;
+    font: 700 var(--sub-font-size, 18px)/1.35 'Noto Sans KR', sans-serif;
+    text-shadow: -1px -1px 2px #000, 1px -1px 2px #000, -1px 1px 2px #000,
+      1px 1px 2px #000, 0 2px 5px #000;
+    -webkit-touch-callout: none;
+  }
+  .video-wrap:is(:fullscreen, :-webkit-full-screen) #sub-cues:not(:empty) {
+    pointer-events: auto;
+    touch-action: none;
   }
 
   .controls {
@@ -1209,10 +1230,72 @@
   }
   .sub-menu-item:active { background: var(--bg-3); }
   .sub-menu-item.active { color: var(--accent); }
+  #sub-adjust-open { width: 100%; }
   .sub-menu .sep {
     height: 1px;
     background: var(--line);
     margin: 4px 0;
+  }
+
+  #sub-adjust {
+    --sub-adjust-width: 320px;
+    position: absolute;
+    top: calc(8px + env(safe-area-inset-top));
+    left: calc(8px + env(safe-area-inset-left));
+    right: calc(8px + env(safe-area-inset-right));
+    margin-inline: auto;
+    width: min(var(--sub-adjust-width), calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    max-height: min(calc(100% - 16px), calc(100vh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    max-height: min(calc(100% - 16px), calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: rgba(20,20,28,0.96);
+    font-size: 13px;
+    z-index: 24;
+  }
+  .sub-adjust-header, .sub-adjust-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .sub-adjust-row { margin-top: 6px; }
+  .sub-adjust-value { color: var(--gold); font-variant-numeric: tabular-nums; }
+  .sub-adjust-steps {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 5px;
+    margin-top: 4px;
+  }
+  #sub-adjust button {
+    min-height: 34px;
+    padding: 0 4px;
+    border-radius: 6px;
+    background: var(--bg-4);
+    white-space: nowrap;
+  }
+  #sub-adjust button:active { background: var(--accent-soft); }
+  #sub-adjust button:disabled { opacity: 0.45; cursor: default; }
+  .sub-sync-note {
+    margin: 4px 0 0;
+    color: var(--ink-dim);
+    grid-column: 1 / -1;
+  }
+  #sub-adjust-close { min-width: 34px; }
+  @media (orientation: landscape) and (max-height: 500px) {
+    #sub-adjust { --sub-adjust-width: 360px; padding: 6px 8px; font-size: 12px; }
+    .sub-adjust-settings {
+      display: grid;
+      grid-template-columns: 76px minmax(0, 1fr);
+      align-items: center;
+      gap: 4px 8px;
+      margin-top: 4px;
+    }
+    .sub-adjust-row, .sub-adjust-steps { margin-top: 0; }
+    #sub-adjust button { min-height: 29px; }
   }
 
   /* Volume mixer menu */
@@ -2387,6 +2470,45 @@
 
   <div class="video-wrap">
     <video id="player" playsinline crossorigin="anonymous"></video>
+    <div id="sub-overlay"><div id="sub-cues"></div></div>
+    <section id="sub-adjust" aria-labelledby="sub-adjust-title" hidden>
+      <div class="sub-adjust-header">
+        <strong id="sub-adjust-title" data-i18n="subs.adjust">자막 싱크·위치 조절</strong>
+        <button id="sub-adjust-close" type="button" data-i18n-attr-aria-label="queue.close" aria-label="닫기">✕</button>
+      </div>
+      <div class="sub-adjust-settings">
+        <div class="sub-adjust-row">
+          <span id="sub-sync-label" data-i18n="subs.sync">싱크</span>
+          <output id="sub-sync-value" class="sub-adjust-value">0.0초</output>
+        </div>
+        <div class="sub-adjust-steps" id="sub-sync-steps" role="group" aria-labelledby="sub-sync-label">
+          <button type="button" data-sub-sync="-5">−0.5</button>
+          <button type="button" data-sub-sync="-1">−0.1</button>
+          <button type="button" data-sub-sync="1">+0.1</button>
+          <button type="button" data-sub-sync="5">+0.5</button>
+          <button type="button" data-sub-sync="0" data-i18n="subs.reset">초기화</button>
+        </div>
+        <p id="sub-sync-host-note" class="sub-sync-note" data-i18n="subs.hostSync" hidden>싱크는 호스트가 조절합니다</p>
+        <div class="sub-adjust-row">
+          <span id="sub-position-label" data-i18n="subs.position">위치</span>
+          <output id="sub-position-value" class="sub-adjust-value">0%</output>
+        </div>
+        <div class="sub-adjust-steps" role="group" aria-labelledby="sub-position-label">
+          <button type="button" data-sub-position="5" data-i18n="subs.up">위로</button>
+          <button type="button" data-sub-position="-5" data-i18n="subs.down">아래로</button>
+          <button type="button" data-sub-position="0" data-i18n="subs.reset">초기화</button>
+        </div>
+        <div class="sub-adjust-row">
+          <span id="sub-size-label" data-i18n="subs.size">크기</span>
+          <output id="sub-size-value" class="sub-adjust-value">100%</output>
+        </div>
+        <div class="sub-adjust-steps" role="group" aria-labelledby="sub-size-label">
+          <button type="button" data-sub-size="-10" data-i18n="subs.smaller">작게</button>
+          <button type="button" data-sub-size="10" data-i18n="subs.larger">크게</button>
+          <button type="button" data-sub-size="0" data-i18n="subs.reset">초기화</button>
+        </div>
+      </div>
+    </section>
     <div class="loading-overlay" id="video-loading" style="display:none;">
       <div class="spinner"></div>
     </div>
@@ -2503,6 +2625,8 @@
       <span data-i18n="subs.add">자막 파일 추가 (.srt/.vtt)</span>
     </label>
     <input id="sub-file" type="file" accept=".srt,.vtt" style="display:none;">
+    <button class="sub-menu-item" id="sub-adjust-open" type="button" aria-controls="sub-adjust" data-i18n="subs.adjust">자막 싱크·위치 조절</button>
+    <div class="sep"></div>
     <div id="sub-list"></div>
   </div>
 
@@ -2799,6 +2923,18 @@ const STRINGS = {
     'subs.itemAutoLabel': '자동 자막',
     'subs.toastAddedFmt': '자막 추가됨: {label}',
     'subs.toastAutoLoadedFmt': '자막 {n}개 자동 로드',
+    'subs.adjust': '자막 싱크·위치 조절',
+    'subs.sync': '싱크',
+    'subs.hostSync': '싱크는 호스트가 조절합니다',
+    'subs.secondsFmt': '{value}초',
+    'subs.position': '위치',
+    'subs.size': '크기',
+    'subs.reset': '초기화',
+    'subs.up': '위로',
+    'subs.down': '아래로',
+    'subs.smaller': '작게',
+    'subs.larger': '크게',
+    'subs.readFailed': '자막 파일을 읽지 못했어요.',
 
     'vol.movie': '영화',
     'vol.voice': '친구',
@@ -3057,6 +3193,18 @@ const STRINGS = {
     'subs.itemAutoLabel': 'Auto subtitle',
     'subs.toastAddedFmt': 'Subtitle added: {label}',
     'subs.toastAutoLoadedFmt': '{n} subtitles auto-loaded',
+    'subs.adjust': 'Adjust subtitle timing and position',
+    'subs.sync': 'Timing',
+    'subs.hostSync': 'The host adjusts subtitle timing',
+    'subs.secondsFmt': '{value}s',
+    'subs.position': 'Position',
+    'subs.size': 'Size',
+    'subs.reset': 'Reset',
+    'subs.up': 'Up',
+    'subs.down': 'Down',
+    'subs.smaller': 'Smaller',
+    'subs.larger': 'Larger',
+    'subs.readFailed': 'Could not read the subtitle file.',
 
     'vol.movie': 'Movie',
     'vol.voice': 'Friends',
@@ -3305,12 +3453,7 @@ const state = {
   participants: new Map(),    // peerId -> { name, color, micOn }
   micStream: null,
   micOn: false,
-  // Blob URLs for auto-loaded subtitles (one per matched .srt/.vtt next
-  // to the video file). Tracked separately from state.lastSubBlobUrl,
-  // which is the manual file-picker's single slot. Both get revoked on
-  // cleanup() — without that, every room exit leaks the blobs for the
-  // rest of the page lifetime.
-  autoSubBlobUrls: [],
+  subBlobUrls: [],
   // Mic source mode. 'headset' = whatever the OS picks (typically the BT
   // headset mic, which forces A2DP→SCO mono on Classic BT). 'phone' = pin
   // a specific non-BT input via deviceId so the BT link stays on A2DP.
@@ -4351,9 +4494,9 @@ async function initPeer(isHost) {
     } else {
       // Connect to host (only on first open, not on reconnect)
       if (!state.hasEnteredTheater) {
+        state.hostId = hostPeerId;
         const conn = state.peer.connect(hostPeerId, { reliable: true });
         setupConnection(conn);
-        state.hostId = hostPeerId;
         state.hostLastSeen = Date.now();
         startHostWatchdog();
         // Watchdog: if the data channel to the host doesn't open within 12s,
@@ -4485,21 +4628,7 @@ function setupConnection(conn) {
       // Send movie info + WebDAV credentials so guest can stream the same file
       // This is sent over the P2P data channel (encrypted in transit by WebRTC DTLS).
       if (state.selectedFile && state.dav.origin) {
-        conn.send({
-          type: 'movie-info',
-          file: {
-            name: state.selectedFile.name,
-            path: state.selectedFile.path,
-            size: state.selectedFile.size,
-            ext: state.selectedFile.ext,
-          },
-          dav: {
-            origin: state.dav.origin,
-            basePath: state.dav.basePath,
-            user: state.dav.user,
-            pass: state.dav.pass,
-          }
-        });
+        conn.send(currentMovieInfo());
       }
 
       // Resume sync: if I'm a freshly-resumed host, ask this connecting peer
@@ -4674,6 +4803,7 @@ function handleData(fromId, data) {
       break;
 
     case 'peer-list':
+      if (fromId !== state.hostId) break;
       // I'm a new joiner; connect to all other peers (mesh)
       for (const peer of data.peers) {
         if (!state.connections.has(peer.id) && peer.id !== state.myId) {
@@ -4685,12 +4815,7 @@ function handleData(fromId, data) {
           state.knownPeers.set(peer.id, { joinTime: peer.joinTime, name: peer.name });
         }
       }
-      // Also track who is currently host
-      if (data.hostId) {
-        state.hostId = data.hostId;
-        state.hostLastSeen = Date.now();
-        startHostWatchdog();
-      }
+      startHostWatchdog();
       break;
 
     case 'new-peer':
@@ -4727,6 +4852,12 @@ function handleData(fromId, data) {
       // broadcast a 'sync' and rewind/pause everyone else.
       if (fromId !== state.hostId) break;
       handleRemoteSync(data);
+      break;
+
+    case 'sub-offset':
+      if (!state.isHost && fromId === state.hostId && data.file === subtitleVideoKey(state.selectedFile)) {
+        receiveSubtitleOffset(data.file, data.offset);
+      }
       break;
 
     case 'mic-state':
@@ -4771,9 +4902,12 @@ function handleData(fromId, data) {
           addSystemMsg(t('msg.hostYielding'));
           state.isHost = false;
           state.hostId = fromId;
+          pendingSubtitleOffsets.clear();
           stopHostHeartbeat();
           startHostWatchdog();
+          applyHostBodyClass();
           renderParticipants();
+          sendToPeer(fromId, { type: 'request-movie' });
         } else {
           console.log('[split-brain] keeping host role; other will yield');
         }
@@ -4866,13 +5000,7 @@ function handleData(fromId, data) {
         if (!theyWin) {
           console.log('[promotion] keeping host; their promotion is rejected by tie-break');
           // Reassert ourselves
-          broadcast({
-            type: 'host-promotion',
-            newHostId: state.myId,
-            newHostName: state.myName,
-            movieFile: state.selectedFile,
-            dav: state.dav
-          });
+          broadcastHostPromotion();
           break;
         }
         // I yield
@@ -4881,7 +5009,8 @@ function handleData(fromId, data) {
         stopHostHeartbeat();
       }
 
-      state.hostId = data.newHostId;
+      if (state.hostId !== fromId) pendingSubtitleOffsets.clear();
+      state.hostId = fromId;
       state.hostLastSeen = Date.now();
       state.promotionInProgress = false;
       // Refresh host-only chrome (queue button etc.) — promotion may have
@@ -4889,18 +5018,8 @@ function handleData(fromId, data) {
       applyHostBodyClass();
       addSystemMsg(t('msg.newHostFmt', { name: data.newHostName }));
       renderParticipants();
-      // Update host backup with whatever the new host has
-      if (data.movieFile && data.dav) {
-        state.hostBackup = { file: data.movieFile, dav: data.dav };
-      }
-      // If I didn't have movie info yet, take it from new host
-      if (!state.isHost && !state.selectedFile && data.movieFile) {
-        state.selectedFile = data.movieFile;
-        state.dav = data.dav;
-        loadVideo();
-      }
-      // If I yielded, restart watchdog for the new host
       if (!state.isHost) {
+        receiveMovieInfo(data.movieFile, data.dav, data.subOffset);
         startHostWatchdog();
       }
       break;
@@ -4921,11 +5040,7 @@ function handleData(fromId, data) {
       }
       // ALSO resend movie info if I'm the host (in case it was missed)
       if (state.isHost && state.selectedFile && state.dav.origin) {
-        sendToPeer(fromId, {
-          type: 'movie-info',
-          file: state.selectedFile,
-          dav: state.dav
-        });
+        sendToPeer(fromId, currentMovieInfo());
       }
       break;
 
@@ -4933,11 +5048,7 @@ function handleData(fromId, data) {
       // Explicit re-request from a guest — host resends movie info
       if (state.isHost && state.selectedFile && state.dav.origin) {
         console.log('[host] resending movie info to', fromId);
-        sendToPeer(fromId, {
-          type: 'movie-info',
-          file: state.selectedFile,
-          dav: state.dav
-        });
+        sendToPeer(fromId, currentMovieInfo());
       }
       break;
 
@@ -4976,43 +5087,8 @@ function handleData(fromId, data) {
     }
 
     case 'movie-info':
-      // Always save backup for potential host promotion
-      state.hostBackup = { file: data.file, dav: data.dav };
-      if (!state.isHost) {
-        const isInitial = !state.selectedFile;
-        // If host auto-transitioned via the queue, the file.path differs
-        // from what we have. Reload in that case so guests follow.
-        const isChange = state.selectedFile && state.selectedFile.path !== data.file.path;
-        if (isInitial || isChange) {
-          console.log('[guest]', isInitial ? 'received movie info:' : 'host changed movie:', data.file.name);
-          state.selectedFile = data.file;
-          state.dav = data.dav;
-          // Clear our local view of what was queued — auto-transition has consumed it
-          state.queuedFile = null;
-          refreshQueueUI();
-          addSystemMsg(t(isInitial ? 'msg.movieFmt' : 'msg.nextMoviePlayingFmt', { name: data.file.name }));
-          if (isInitial) {
-            state.hostId = fromId;
-            state.hostLastSeen = Date.now();
-            startHostWatchdog();
-          }
-          // On isChange we have to tear down the previous movie before
-          // loadVideo or its "src already set" guard refuses the reload,
-          // and the suspicious-reset detector would yank the new movie's
-          // 0 start back to the previous movie's near-end time. See the
-          // matching block in advanceToQueuedFile for the full rationale.
-          if (isChange) {
-            const playerEl = $('player');
-            playerEl.src = '';
-            state.videoUrl = null;
-            if (state.videoBlobUrl) {
-              try { URL.revokeObjectURL(state.videoBlobUrl); } catch (e) {}
-              state.videoBlobUrl = null;
-            }
-            lastKnownTime = 0;
-          }
-          loadVideo();
-        }
+      if (!state.isHost && fromId === state.hostId) {
+        receiveMovieInfo(data.file, data.dav, data.subOffset);
       }
       break;
 
@@ -5026,6 +5102,46 @@ function handleData(fromId, data) {
       }
       break;
   }
+}
+
+function currentMovieInfo() {
+  const { name, path, size, ext } = state.selectedFile;
+  const { origin, basePath, user, pass } = state.dav;
+  return {
+    type: 'movie-info',
+    file: { name, path, size, ext },
+    dav: { origin, basePath, user, pass },
+    subOffset: currentMovieSubtitleOffset()
+  };
+}
+
+function receiveMovieInfo(file, dav, subOffset) {
+  const key = subtitleVideoKey(file);
+  if (!key || !dav) return;
+  state.hostBackup = { file, dav };
+  receiveSubtitleOffset(key, subOffset);
+  if (key === subtitleVideoKey(state.selectedFile)) return;
+
+  const isInitial = !state.selectedFile;
+  console.log('[guest]', isInitial ? 'received movie info:' : 'host changed movie:', file.name);
+  state.selectedFile = file;
+  state.dav = dav;
+  state.queuedFile = null;
+  refreshQueueUI();
+  addSystemMsg(t(isInitial ? 'msg.movieFmt' : 'msg.nextMoviePlayingFmt', { name: file.name }));
+  if (isInitial) {
+    startHostWatchdog();
+  } else {
+    // Drop the previous source and seek baseline, as on a host queue advance.
+    player.src = '';
+    state.videoUrl = null;
+    if (state.videoBlobUrl) {
+      try { URL.revokeObjectURL(state.videoBlobUrl); } catch (e) {}
+      state.videoBlobUrl = null;
+    }
+    lastKnownTime = 0;
+  }
+  loadVideo();
 }
 
 function handlePeerLeave(peerId) {
@@ -5170,8 +5286,7 @@ async function promoteSelfToHost() {
   state.dav = state.hostBackup.dav;
   state.isHost = true;
   state.hostId = state.myId;
-  // I'm the reference clock now — drop any drift-correction rate.
-  resetSyncRate();
+  applyHostBodyClass();
 
   // Generate new room code suffix so room indicator updates
   const newRoomCode = state.roomCode + '*';
@@ -5179,13 +5294,7 @@ async function promoteSelfToHost() {
   $('room-code-disp').textContent = newRoomCode;
 
   // Announce promotion to all remaining peers
-  broadcast({
-    type: 'host-promotion',
-    newHostId: state.myId,
-    newHostName: state.myName,
-    movieFile: state.selectedFile,
-    dav: state.dav
-  });
+  broadcastHostPromotion();
 
   // Start sending host heartbeats
   startHostHeartbeat();
@@ -5201,6 +5310,17 @@ async function promoteSelfToHost() {
 
   toast(t('msg.youArePromotedToast'));
   state.promotionInProgress = false;
+}
+
+function broadcastHostPromotion() {
+  broadcast({
+    type: 'host-promotion',
+    newHostId: state.myId,
+    newHostName: state.myName,
+    movieFile: state.selectedFile,
+    dav: state.dav,
+    subOffset: currentMovieSubtitleOffset()
+  });
 }
 
 function startHostHeartbeat() {
@@ -5959,6 +6079,7 @@ function applyHostBodyClass() {
   // Drives `.host-only` visibility — flips when isHost changes (initial
   // create vs join, host promotion, host yield).
   document.body.classList.toggle('is-guest', !state.isHost);
+  updateSubtitleSyncControls();
   // The host is the reference clock — a promoted guest must not keep
   // playing at a drift-correction rate.
   if (state.isHost) resetSyncRate();
@@ -6167,11 +6288,7 @@ async function advanceToQueuedFile() {
 
   // Re-broadcast the new movie via the existing 'movie-info' shape so
   // guests pick it up via the same handler that powers initial join.
-  broadcast({
-    type: 'movie-info',
-    file: { name: next.name, path: next.path, size: next.size, ext: next.ext },
-    dav: state.dav,
-  });
+  broadcast(currentMovieInfo());
   await loadVideo();
 
   // Auto-play. The <video> element doesn't have autoplay, and the queue
@@ -6453,7 +6570,7 @@ function flashSeekIndicator(side) {
   el.classList.add('fire');
 }
 
-$('player').addEventListener('click', (e) => {
+function handlePlayerTap(e) {
   const now = Date.now();
   const dt = now - _lastTapTime;
   const dx = Math.abs(e.clientX - _lastTapX);
@@ -6469,7 +6586,8 @@ $('player').addEventListener('click', (e) => {
   _lastTapTime = now;
   _lastTapX = e.clientX;
   showControls();
-});
+}
+player.addEventListener('click', handlePlayerTap);
 $('controls').addEventListener('click', (e) => e.stopPropagation());
 // The fullscreen overlays only hide while playing, so after a pause they'd
 // stay up until the next tap. Re-arm just the hide timer when playback
@@ -7994,18 +8112,8 @@ function cleanup() {
   for (const conn of state.connections.values()) conn.close();
   if (state.peer) state.peer.destroy();
   if (state.videoBlobUrl) URL.revokeObjectURL(state.videoBlobUrl);
-  if (state.lastSubBlobUrl) {
-    try { URL.revokeObjectURL(state.lastSubBlobUrl); } catch (e) {}
-    state.lastSubBlobUrl = null;
-  }
-  // Auto-loaded subtitles live in a separate slot so the manual file
-  // picker's single-slot revoke pattern doesn't accidentally drop them.
-  if (state.autoSubBlobUrls && state.autoSubBlobUrls.length) {
-    for (const url of state.autoSubBlobUrls) {
-      try { URL.revokeObjectURL(url); } catch (e) {}
-    }
-    state.autoSubBlobUrls = [];
-  }
+  clearSubtitleTracks();
+  pendingSubtitleOffsets.clear();
   // NOTE: don't clear the saved host session here — cleanup() also runs from
   // the `beforeunload` listener (every F5/Ctrl+Shift+R), and clearing on
   // unload defeats the entire resume feature. clearHostSession() is wired
@@ -8045,6 +8153,7 @@ function cleanup() {
   state.selectedFile = null;
   state.isHost = false;
   state.hostId = null;
+  state.roomCode = null;
   // Queue cleanup: defuse any in-flight 3s auto-transition timer (would
   // otherwise fire against next-session state and corrupt selectedFile),
   // clear queue state, and reset host-only chrome visibility for when
@@ -8061,7 +8170,6 @@ function cleanup() {
   state.hostLastSeen = 0;
   state.promotionInProgress = false;
   state.hasEnteredTheater = false;
-  state.roomCode = null;
   // Reset lobby to role choice
   backToRoleChoice();
 }
@@ -8069,6 +8177,178 @@ function cleanup() {
 /* =====================================================
    SUBTITLES
 ===================================================== */
+
+const subOverlay = $('sub-overlay');
+const subCues = $('sub-cues');
+const subAdjust = $('sub-adjust');
+const subWrap = subOverlay.parentElement;
+const subAppearanceKey = 'cineparty.sub.appearance';
+const subOffsetKeyPrefix = 'cineparty.sub.offset:';
+const originalCueTimes = new WeakMap();
+const pendingSubtitleOffsets = new Map();
+let selectedSubtitleTrack = null;
+let selectedSubtitleElement = null;
+let subtitleSelectionRevision = 0;
+let renderedSubtitleCues = [];
+let subtitleOffsetFile = null;
+let subtitleOffset = 0; // tenths of a second
+let subtitlePosition = 0; // percent of picture height, positive moves up
+let subtitleSize = 100;
+let subtitlePress = null;
+
+try {
+  const saved = JSON.parse(localStorage.getItem(subAppearanceKey));
+  if (Number.isInteger(saved?.position)) subtitlePosition = Math.max(-10, Math.min(50, saved.position));
+  if (Number.isInteger(saved?.size)) subtitleSize = Math.max(70, Math.min(200, saved.size));
+} catch (e) {}
+
+function subtitleVideoKey(file) {
+  const key = file?.path || file?.name;
+  return typeof key === 'string' && key ? key : null;
+}
+
+// Wire offsets are in seconds. Keep the existing integer-tenths storage.
+function normalizeSubtitleOffset(seconds) {
+  return Math.round(Math.max(-600, Math.min(600, seconds)) * 10) || 0;
+}
+
+function readSubtitleOffset(file) {
+  if (!file) return 0;
+  try {
+    const saved = Number(localStorage.getItem(subOffsetKeyPrefix + file));
+    if (Number.isSafeInteger(saved)) return normalizeSubtitleOffset(saved / 10);
+  } catch (e) {}
+  return 0;
+}
+
+function currentMovieSubtitleOffset() {
+  const file = subtitleVideoKey(state.selectedFile);
+  // Queue broadcasts and early connections may precede subtitle setup.
+  const offset = file && file === subtitleOffsetFile
+    ? subtitleOffset
+    : (pendingSubtitleOffsets.get(file) ?? readSubtitleOffset(file));
+  return offset / 10;
+}
+
+function setSubtitleOffset(offset) {
+  if (subtitleOffsetFile) {
+    const key = subOffsetKeyPrefix + subtitleOffsetFile;
+    try {
+      if (offset) localStorage.setItem(key, offset);
+      else localStorage.removeItem(key);
+    } catch (e) {}
+  }
+  if (subtitleOffset === offset) return;
+  subtitleOffset = offset;
+  applySubtitleOffset();
+  updateSubtitleAdjustValues();
+}
+
+function receiveSubtitleOffset(file, seconds) {
+  if (!file || !Number.isFinite(seconds)) return;
+  const offset = normalizeSubtitleOffset(seconds);
+  if (file === subtitleOffsetFile && file === subtitleVideoKey(state.selectedFile)) {
+    setSubtitleOffset(offset);
+  } else {
+    pendingSubtitleOffsets.set(file, offset);
+  }
+}
+
+function layoutSubtitleOverlay() {
+  const wrap = subWrap.getBoundingClientRect();
+  const video = player.getBoundingClientRect();
+  let {left, right, top, bottom} = video;
+  if (getComputedStyle(player).objectFit === 'contain' && player.videoWidth && player.videoHeight) {
+    const scale = Math.min(video.width / player.videoWidth, video.height / player.videoHeight);
+    const insetX = (video.width - player.videoWidth * scale) / 2;
+    const insetY = (video.height - player.videoHeight * scale) / 2;
+    left += insetX;
+    right -= insetX;
+    top += insetY;
+    bottom -= insetY;
+  }
+  const viewport = window.visualViewport;
+  left = Math.max(left, wrap.left);
+  right = Math.min(right, wrap.right);
+  top = Math.max(top, wrap.top, viewport?.offsetTop || 0);
+  bottom = Math.min(bottom, wrap.bottom, viewport ? viewport.offsetTop + viewport.height : innerHeight);
+  const width = right - left;
+  const height = bottom - top;
+  if (width <= 0 || height <= 0) return;
+
+  const fontSize = Math.max(14, Math.min(38, height * 0.048, width * 0.055));
+  subOverlay.style.setProperty('--sub-top', (top - wrap.top) + 'px');
+  subOverlay.style.setProperty('--sub-bottom', (wrap.bottom - bottom + Math.max(8, height * (10 + subtitlePosition) / 100)) + 'px');
+  subOverlay.style.setProperty('--sub-left', (left - wrap.left + width * 0.05) + 'px');
+  subOverlay.style.setProperty('--sub-right', (wrap.right - right + width * 0.05) + 'px');
+  subOverlay.style.setProperty('--sub-font-size', (fontSize * subtitleSize / 100) + 'px');
+}
+
+function renderSubtitleCues() {
+  const ready = player.readyState && !player.seeking &&
+    (!selectedSubtitleElement || selectedSubtitleElement.readyState === HTMLTrackElement.LOADED);
+  const cues = ready ? Array.from(selectedSubtitleTrack?.activeCues || []) : [];
+  if (cues.length === renderedSubtitleCues.length && cues.every((cue, i) => cue === renderedSubtitleCues[i])) return;
+  renderedSubtitleCues = cues;
+  subCues.replaceChildren(...cues.map(cue => {
+    const line = document.createElement('div');
+    // Use the WebVTT parser for cue text and entities. Keep only formatting
+    // tags without attributes. Normalize SRT-style <br> to a line break.
+    if (typeof cue.getCueAsHTML === 'function') {
+      const text = cue.text.replace(/<br\s*\/?>/gi, '\n');
+      const content = (text === cue.text ? cue : new VTTCue(0, 1, text)).getCueAsHTML();
+      for (const el of content.querySelectorAll('*')) {
+        if (el.localName === 'i' || el.localName === 'b') {
+          for (const attr of Array.from(el.attributes)) el.removeAttribute(attr.name);
+        } else {
+          el.replaceWith(...el.childNodes);
+        }
+      }
+      line.append(content);
+    } else {
+      line.textContent = cue.text || '';
+    }
+    return line;
+  }));
+}
+
+function applySubtitleOffset() {
+  const seconds = subtitleOffset / 10;
+  // Changing times can reorder the live cue list. Iterate a snapshot.
+  for (const cue of Array.from(selectedSubtitleTrack?.cues || [])) {
+    if (!originalCueTimes.has(cue)) originalCueTimes.set(cue, [cue.startTime, cue.endTime]);
+    const [start, end] = originalCueTimes.get(cue);
+    if (cue.startTime !== start + seconds) cue.startTime = start + seconds;
+    if (cue.endTime !== end + seconds) cue.endTime = end + seconds;
+  }
+  renderSubtitleCues();
+}
+
+function selectSubtitleTrack(track) {
+  selectedSubtitleTrack?.removeEventListener('cuechange', renderSubtitleCues);
+  for (const tr of player.textTracks) tr.mode = tr === track ? 'hidden' : 'disabled';
+  selectedSubtitleTrack = track;
+  selectedSubtitleElement = track
+    ? Array.from(player.querySelectorAll('track')).find(el => el.track === track)
+    : null;
+  track?.addEventListener('cuechange', renderSubtitleCues);
+  applySubtitleOffset();
+  refreshSubMenu();
+}
+
+player.addEventListener('load', (e) => {
+  if (e.target === selectedSubtitleElement) applySubtitleOffset();
+}, true);
+for (const event of ['seeking', 'seeked', 'loadeddata', 'emptied']) {
+  player.addEventListener(event, renderSubtitleCues);
+}
+const subtitleResize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(layoutSubtitleOverlay) : null;
+subtitleResize?.observe(player);
+subtitleResize?.observe(subWrap);
+player.addEventListener('resize', layoutSubtitleOverlay);
+window.addEventListener('resize', layoutSubtitleOverlay);
+window.visualViewport?.addEventListener('resize', layoutSubtitleOverlay);
+$('fs-fit-btn').addEventListener('click', layoutSubtitleOverlay);
 
 // Auto-discover subtitle files next to the loaded video and attach them
 // as <track> elements. Matches:
@@ -8083,33 +8363,36 @@ function cleanup() {
 // limitation as the manual file picker — re-save the .srt as UTF-8.
 // Drop every <track> (auto and manual) before a new movie loads. Without
 // this the previous episode's tracks stay in the menu and can win the
-// auto-pick. The fresh autoSubBlobUrls array also aborts an in-flight
-// autoLoadSubtitles() for the old movie (it compares slot identity).
+// auto-pick. Replacing the URL array invalidates in-flight reads for
+// the previous movie or room.
 function clearSubtitleTracks() {
+  subtitleSelectionRevision = 0;
+  subtitleOffsetFile = null;
+  subtitleOffset = 0;
+  clearTimeout(subtitlePress?.timer);
+  subAdjust.hidden = true;
+  $('sub-menu').classList.remove('show');
   for (const el of player.querySelectorAll('track')) el.remove();
-  for (const url of state.autoSubBlobUrls || []) {
-    try { URL.revokeObjectURL(url); } catch (e) {}
-  }
-  state.autoSubBlobUrls = [];
-  if (state.lastSubBlobUrl) {
-    try { URL.revokeObjectURL(state.lastSubBlobUrl); } catch (e) {}
-    state.lastSubBlobUrl = null;
-  }
-  refreshSubMenu();
+  for (const url of state.subBlobUrls) URL.revokeObjectURL(url);
+  state.subBlobUrls = [];
+  selectSubtitleTrack(null);
 }
 
 async function autoLoadSubtitles() {
   clearSubtitleTracks();
+  const file = subtitleVideoKey(state.selectedFile);
+  subtitleOffsetFile = file;
+  if (pendingSubtitleOffsets.has(file)) {
+    const offset = pendingSubtitleOffsets.get(file);
+    pendingSubtitleOffsets.delete(file);
+    setSubtitleOffset(offset);
+  } else {
+    subtitleOffset = readSubtitleOffset(file);
+  }
   if (!state.selectedFile?.path || !state.dav?.origin) return;
 
-  // Snapshot the blob-URL array at entry. cleanup() resets the field to a
-  // fresh array; if the slot identity changes mid-flight we know the
-  // session was torn down and we must abort to avoid pushing into an
-  // orphaned array (which would leak the URLs — cleanup only revokes
-  // whatever was in the array at the moment it ran).
-  const slot = state.autoSubBlobUrls;
-  if (!slot) return;
-  const aborted = () => state.autoSubBlobUrls !== slot;
+  const slot = state.subBlobUrls;
+  const aborted = () => state.subBlobUrls !== slot;
 
   const videoPath = state.selectedFile.path;
   const lastSlash = videoPath.lastIndexOf('/');
@@ -8165,9 +8448,6 @@ async function autoLoadSubtitles() {
       const vtt = sub.ext === 'srt' ? srtToVtt(text) : text;
       const blob = new Blob([vtt], { type: 'text/vtt' });
       const blobUrl = URL.createObjectURL(blob);
-      // Synchronous from here — cleanup() can't interleave until the next
-      // iteration's await, so pushing to `slot` (which is === current
-      // state.autoSubBlobUrls at this instant) is safe.
       slot.push(blobUrl);
 
       // Strip basename prefix and extension to derive a label.
@@ -8200,16 +8480,13 @@ async function autoLoadSubtitles() {
 
   if (!added) return;
 
-  // Pick a track to auto-show. Korean first: a plain "kor"/"ko" (or the
+  // Pick a track to render. Korean first: a plain "kor"/"ko" (or the
   // bare-basename) track, else the largest Korean file — numbered variants
   // are often forced-only (a few lines) or SDH. No Korean → the first track.
-  // TextTrack exposes srclang as `.language`. Brief delay lets the browser
-  // finish parsing the appended <track>s.
-  setTimeout(() => {
-    if (aborted()) return;
+  // TextTrack exposes srclang as `.language`. Keep any choice made while
+  // the files were downloading (including turning subtitles off).
+  if (!subtitleSelectionRevision) {
     const tracks = Array.from(player.textTracks);
-    if (!tracks.length) return;
-    for (const tr of tracks) tr.mode = 'disabled';
     const autoLabel = t('subs.itemAutoLabel');
     const kos = tracks.filter(tr =>
       /^kor?$/i.test(tr.language || '') || /^(korean|한국어)$/i.test(tr.label || ''));
@@ -8218,9 +8495,10 @@ async function autoLoadSubtitles() {
       kos.find(tr => /^(ko|kor|korean|한국어)$/i.test(tr.label) || tr.label === autoLabel) ||
       kos.slice().sort((a, b) => sizeOf(b) - sizeOf(a))[0] ||
       tracks[0];
-    pick.mode = 'showing';
+    selectSubtitleTrack(pick || null);
+  } else {
     refreshSubMenu();
-  }, 100);
+  }
 
   toast(t('subs.toastAutoLoadedFmt', { n: added }));
 }
@@ -8235,71 +8513,165 @@ document.addEventListener('click', (e) => {
 });
 
 $('sub-off').addEventListener('click', () => {
-  for (const t of player.textTracks) t.mode = 'disabled';
+  subtitleSelectionRevision++;
+  selectSubtitleTrack(null);
   $('sub-menu').classList.remove('show');
-  refreshSubMenu();
 });
 
 $('sub-file').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file) return;
-  const text = await file.text();
-  let vtt;
-  if (file.name.toLowerCase().endsWith('.srt')) {
-    vtt = srtToVtt(text);
-  } else {
-    vtt = text;
+  e.target.value = '';
+  $('sub-menu').classList.remove('show');
+  const slot = state.subBlobUrls;
+  const revision = ++subtitleSelectionRevision;
+  let text;
+  try {
+    text = await file.text();
+  } catch (err) {
+    if (slot === state.subBlobUrls) toast(t('subs.readFailed'));
+    return;
   }
+  if (slot !== state.subBlobUrls) return;
+  const vtt = file.name.toLowerCase().endsWith('.srt') ? srtToVtt(text) : text;
   const blob = new Blob([vtt], { type: 'text/vtt' });
-  // Revoke the previous subtitle blob URL before creating a new one — without
-  // this, every subtitle swap leaks a blob for the rest of the session.
-  if (state.lastSubBlobUrl) {
-    try { URL.revokeObjectURL(state.lastSubBlobUrl); } catch (e) {}
-  }
   const url = URL.createObjectURL(blob);
-  state.lastSubBlobUrl = url;
+  slot.push(url);
 
   const track = document.createElement('track');
   track.kind = 'subtitles';
   track.label = file.name.replace(/\.(srt|vtt)$/i, '');
   track.srclang = 'ko';
   track.src = url;
-  track.default = true;
   player.appendChild(track);
 
-  // Activate it
-  setTimeout(() => {
-    for (const t of player.textTracks) t.mode = 'disabled';
-    if (player.textTracks.length > 0) {
-      player.textTracks[player.textTracks.length - 1].mode = 'showing';
-    }
-    refreshSubMenu();
-  }, 100);
-
+  if (revision === subtitleSelectionRevision) selectSubtitleTrack(track.track);
+  else refreshSubMenu();
   toast(t('subs.toastAddedFmt', { label: track.label }));
-  e.target.value = '';
-  $('sub-menu').classList.remove('show');
 });
 
 function refreshSubMenu() {
+  $('sub-off').classList.toggle('active', !selectedSubtitleTrack);
   const list = $('sub-list');
   list.innerHTML = '';
   Array.from(player.textTracks).forEach((tr, i) => {
+    const selected = tr === selectedSubtitleTrack;
     const item = document.createElement('div');
-    item.className = 'sub-menu-item' + (tr.mode === 'showing' ? ' active' : '');
+    item.className = 'sub-menu-item' + (selected ? ' active' : '');
     item.innerHTML = `
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${tr.mode === 'showing' ? '<polyline points="20 6 9 17 4 12"/>' : ''}</svg>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${selected ? '<polyline points="20 6 9 17 4 12"/>' : ''}</svg>
       ${escapeHtml(tr.label || (t('subs.itemAuto') + ' ' + (i+1)))}
     `;
     item.addEventListener('click', () => {
-      for (const t of player.textTracks) t.mode = 'disabled';
-      tr.mode = 'showing';
-      refreshSubMenu();
+      subtitleSelectionRevision++;
+      selectSubtitleTrack(tr);
       $('sub-menu').classList.remove('show');
     });
     list.appendChild(item);
   });
 }
+
+function updateSubtitleAdjustValues() {
+  const offset = (subtitleOffset / 10).toFixed(1);
+  $('sub-sync-value').textContent = t('subs.secondsFmt', { value: (subtitleOffset > 0 ? '+' : '') + offset });
+  $('sub-position-value').textContent = (subtitlePosition > 0 ? '+' : '') + subtitlePosition + '%';
+  $('sub-size-value').textContent = subtitleSize + '%';
+}
+
+function canAdjustSubtitleSync() {
+  return state.isHost || !state.roomCode;
+}
+
+function updateSubtitleSyncControls() {
+  const locked = !canAdjustSubtitleSync();
+  for (const button of $('sub-sync-steps').querySelectorAll('button')) button.disabled = locked;
+  $('sub-sync-host-note').hidden = !locked;
+}
+
+function openSubtitleAdjust() {
+  $('sub-menu').classList.remove('show');
+  updateSubtitleAdjustValues();
+  updateSubtitleSyncControls();
+  subAdjust.hidden = false;
+}
+
+$('sub-adjust-open').addEventListener('click', () => {
+  openSubtitleAdjust();
+  $('sub-adjust-close').focus({ preventScroll: true });
+});
+$('sub-adjust-close').addEventListener('click', () => { subAdjust.hidden = true; });
+document.addEventListener('pointerdown', (e) => {
+  if (!subAdjust.hidden && !subAdjust.contains(e.target)) subAdjust.hidden = true;
+}, true);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') subAdjust.hidden = true;
+});
+
+subAdjust.addEventListener('click', (e) => {
+  const button = e.target.closest('button');
+  if (!button || button.id === 'sub-adjust-close') return;
+  const { subSync, subPosition, subSize } = button.dataset;
+  if (subSync !== undefined) {
+    if (!canAdjustSubtitleSync()) return;
+    const offset = subSync === '0' ? 0 : normalizeSubtitleOffset((subtitleOffset + Number(subSync)) / 10);
+    if (offset === subtitleOffset) return;
+    setSubtitleOffset(offset);
+    if (state.isHost && state.roomCode && subtitleOffsetFile) {
+      broadcast({ type: 'sub-offset', file: subtitleOffsetFile, offset: subtitleOffset / 10 });
+    }
+    return;
+  }
+  if (subPosition !== undefined) {
+    subtitlePosition = subPosition === '0' ? 0 : Math.max(-10, Math.min(50, subtitlePosition + Number(subPosition)));
+  } else {
+    subtitleSize = subSize === '0' ? 100 : Math.max(70, Math.min(200, subtitleSize + Number(subSize)));
+  }
+  try {
+    localStorage.setItem(subAppearanceKey, JSON.stringify({ position: subtitlePosition, size: subtitleSize }));
+  } catch (err) {}
+  layoutSubtitleOverlay();
+  updateSubtitleAdjustValues();
+});
+
+function onSubtitleFullscreenChange() {
+  clearTimeout(subtitlePress?.timer);
+  subAdjust.hidden = true;
+  layoutSubtitleOverlay();
+}
+document.addEventListener('fullscreenchange', onSubtitleFullscreenChange);
+document.addEventListener('webkitfullscreenchange', onSubtitleFullscreenChange);
+
+subCues.addEventListener('pointerdown', (e) => {
+  if (!e.isPrimary || e.button !== 0 ||
+      (document.fullscreenElement || document.webkitFullscreenElement) !== subWrap) return;
+  clearTimeout(subtitlePress?.timer);
+  const press = { id: e.pointerId, x: e.clientX, y: e.clientY, suppressClick: false };
+  subtitlePress = press;
+  subCues.setPointerCapture(e.pointerId);
+  press.timer = setTimeout(() => {
+    press.suppressClick = true;
+    openSubtitleAdjust();
+  }, 500);
+});
+subCues.addEventListener('pointermove', (e) => {
+  const press = subtitlePress;
+  if (press?.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 12) {
+    clearTimeout(press.timer);
+    press.suppressClick = true;
+  }
+});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  subCues.addEventListener(event, (e) => {
+    if (subtitlePress?.id === e.pointerId) clearTimeout(subtitlePress.timer);
+  });
+}
+subCues.addEventListener('click', (e) => {
+  // Short taps on subtitle text use the same controls and seek logic as
+  // taps on the video. The press that opened the panel is consumed.
+  if (!subtitlePress?.suppressClick) handlePlayerTap(e);
+  subtitlePress = null;
+});
+subCues.addEventListener('contextmenu', (e) => e.preventDefault());
 
 function srtToVtt(srt) {
   let vtt = 'WEBVTT\n\n';
@@ -8453,7 +8825,7 @@ if (DEBUG) {
   const geom = () => {
     const w = document.querySelector('.video-wrap').getBoundingClientRect();
     const r = v.getBoundingClientRect();
-    const tr = Array.from(v.textTracks).find(t => t.mode === 'showing');
+    const tr = selectedSubtitleTrack;
     dbgLog(`fs=${!!(document.fullscreenElement || document.webkitFullscreenElement)} ` +
       `win=${innerWidth}x${innerHeight} vv=${Math.round(visualViewport?.height || 0)} ` +
       `wrap=${Math.round(w.width)}x${Math.round(w.height)}@${Math.round(w.top)} ` +
